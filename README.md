@@ -16,7 +16,6 @@ families.
 ## Repository layout
 
 ```
-.github/workflows/    CI: builds the database and runs every test on each push
 data/                 legacy CSV exports (the source records, unchanged)
 db/
   build.sql           builds the database from scratch: schema, legacy import, reconciliation
@@ -157,12 +156,6 @@ mvn test
 
 The demo and the Java tests add students and sessions in future dates. Rebuild the
 database (step 2) whenever you want the original data back.
-
-## Continuous integration
-
-`.github/workflows/ci.yml` runs the same steps on every push and pull request: it starts
-PostgreSQL 17, builds the database (which fails if any reconciliation check fails), runs
-the queries and the database tests, then the Java tests and the demo.
 
 ## Data supplied
 
