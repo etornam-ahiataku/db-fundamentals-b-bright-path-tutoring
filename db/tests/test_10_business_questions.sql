@@ -75,3 +75,63 @@ BEGIN
           'DELIVERY_REVOKED > REVERSAL -60.00 > DELIVERED > CHARGE 60.00');
 END $$;
 ROLLBACK;
+
+-- People with the same name stay separate (Q1 by tutor, Q3 by student), and Q4 keeps
+-- each matching session's history apart when more than one session matches.
+BEGIN;
+DO $$
+DECLARE
+    v_a         bigint;
+    v_b         bigint;
+    v_guardian  bigint;
+    v_selorm_2  bigint;
+    v_session   bigint;
+    v_day       date;
+BEGIN
+    PERFORM pg_temp.act_as('Centre manager');
+
+    -- Q4: two more Science sessions for Abena on 19 Feb, whose events interleave:
+    -- A is booked, B is booked, then A is moved from 09:00 to 10:00.
+    v_a := pg_temp.book('Mr Adjei', 'Science', '2025-02-19 09:00', ARRAY['Abena Osei']);
+    v_b := pg_temp.book('Mr Tetteh', 'Science', '2025-02-19 12:00', ARRAY['Abena Osei']);
+    UPDATE session SET starts_at = '2025-02-19 10:00', ends_at = '2025-02-19 11:00' WHERE session_id = v_a;
+    UPDATE session SET status = 'DELIVERED' WHERE session_id IN (v_a, v_b);
+
+    -- Q1: a second tutor who happens to be called Mr Adjei, with no sessions.
+    INSERT INTO staff_member (full_name, role) VALUES ('Mr Adjei', 'TUTOR');
+    INSERT INTO tutor (tutor_id) SELECT max(staff_id) FROM staff_member WHERE full_name = 'Mr Adjei';
+
+    -- Q3: a second student called Selorm Agbeko, with two cancelled February sessions.
+    INSERT INTO guardian (full_name, phone, email) VALUES ('Mrs Agbeko', '0277770009', 'agbeko.second@example.com')
+    RETURNING guardian_id INTO v_guardian;
+    INSERT INTO student (full_name, billing_guardian_id) VALUES ('Selorm Agbeko', v_guardian) RETURNING student_id INTO v_selorm_2;
+    INSERT INTO student_guardian (student_id, guardian_id, relationship) VALUES (v_selorm_2, v_guardian, 'PARENT');
+    FOREACH v_day IN ARRAY ARRAY[DATE '2025-02-03', DATE '2025-02-04'] LOOP
+        INSERT INTO session (tutor_id, subject_id, starts_at, ends_at)
+        VALUES (pg_temp.staff('Ms Owusu'), pg_temp.subject('English'),
+                centre_instant(v_day + TIME '10:00'), centre_instant(v_day + TIME '11:00'))
+        RETURNING session_id INTO v_session;
+        INSERT INTO session_participant (session_id, student_id) VALUES (v_session, v_selorm_2);
+        UPDATE session SET status = 'CANCELLED' WHERE session_id = v_session;
+    END LOOP;
+END $$;
+CREATE TEMP TABLE q1_result ON COMMIT DROP AS :q1
+CREATE TEMP TABLE q3_result ON COMMIT DROP AS :q3
+CREATE TEMP TABLE q4_result ON COMMIT DROP AS :q4
+DO $$
+BEGIN
+    PERFORM pg_temp.ok('Q1 keeps two tutors with the same name apart',
+        (SELECT string_agg(format('%s %s/%s', tutor, completed_sessions, delivered_sessions), ', '
+                           ORDER BY completed_sessions DESC)
+         FROM q1_result WHERE tutor = 'Mr Adjei') = 'Mr Adjei 13/15, Mr Adjei 0/0');
+    PERFORM pg_temp.ok('Q3 keeps two students with the same name apart',
+        (SELECT string_agg(format('%s %s+%s=%s', student, cancelled, missed, cancelled_or_missed), ', '
+                           ORDER BY cancelled_or_missed DESC)
+         FROM q3_result WHERE student = 'Selorm Agbeko') = 'Selorm Agbeko 2+2=4, Selorm Agbeko 2+0=2');
+    PERFORM pg_temp.ok('Q4 shows each matching session''s reschedules from its own previous slot',
+        (SELECT string_agg(to_char(moved_from, 'DD Mon HH24:MI') || ' > ' || to_char(slot_start, 'DD Mon HH24:MI'), ', '
+                           ORDER BY moved_from)
+         FROM q4_result WHERE entry = 'RESCHEDULED')
+        = '12 Feb 18:00 > 13 Feb 18:00, 13 Feb 18:00 > 19 Feb 18:00, 19 Feb 09:00 > 19 Feb 10:00');
+END $$;
+ROLLBACK;

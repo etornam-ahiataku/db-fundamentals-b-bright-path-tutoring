@@ -17,5 +17,5 @@ SELECT sm.full_name                                    AS tutor,
 FROM tutor t
 JOIN staff_member sm  ON sm.staff_id = t.tutor_id
 LEFT JOIN delivered d ON d.tutor_id = t.tutor_id
-GROUP BY sm.full_name
+GROUP BY t.tutor_id, sm.full_name
 ORDER BY completed_sessions DESC, tutor;
