@@ -1,17 +1,19 @@
 -- Monthly billing statements for families: what each billing contact owes for a month and
 -- every charge line behind the total, so staff can answer a billing query from one place.
--- Statements are addressed to each student's current billing contact and dated by the
--- session's day in centre time, the same way question 2 counts revenue.
+-- Each line shows what was billed as it stood at billing time: the billing contact, and the
+-- session's date, subject and tutor are taken from the charge itself, so later changes to
+-- the session or to the family's billing contact never rewrite an old statement. Student,
+-- guardian and tutor names are shown as currently recorded.
 
 CREATE VIEW family_statement_line AS
 SELECT g.guardian_id                                                       AS billing_guardian_id,
        g.full_name                                                         AS billing_guardian,
        g.email                                                             AS billing_email,
-       centre_month_start(s.starts_at)  AS statement_month,
+       centre_month_start(c.session_starts_at)                             AS statement_month,
        st.student_id,
        st.full_name                                                        AS student,
-       s.session_id,
-       s.starts_at,
+       c.session_id,
+       c.session_starts_at                                                 AS starts_at,
        sub.name                                                            AS subject,
        tutor.full_name                                                     AS tutor,
        c.charge_id,
@@ -21,14 +23,13 @@ SELECT g.guardian_id                                                       AS bi
        c.amount_ghs,
        c.recorded_at
 FROM charge c
-JOIN session s          ON s.session_id = c.session_id
-JOIN subject sub        ON sub.subject_id = s.subject_id
-JOIN staff_member tutor ON tutor.staff_id = s.tutor_id
+JOIN subject sub        ON sub.subject_id = c.subject_id
+JOIN staff_member tutor ON tutor.staff_id = c.tutor_id
 JOIN student st         ON st.student_id = c.student_id
-JOIN guardian g         ON g.guardian_id = st.billing_guardian_id;
+JOIN guardian g         ON g.guardian_id = c.billed_guardian_id;
 
 COMMENT ON VIEW family_statement_line IS
-    'Every charge and correction line, addressed to the student''s billing contact and dated by session month.';
+    'Every charge and correction line, as billed: the billing contact, session date, subject and tutor recorded on the charge.';
 
 CREATE VIEW family_monthly_statement AS
 WITH billed AS (
@@ -40,6 +41,8 @@ WITH billed AS (
     FROM family_statement_line
     GROUP BY billing_guardian_id, statement_month
 ),
+-- Missed and cancelled sessions are context, not billing, so they use the student's
+-- current billing contact and the session as it stands now.
 not_attended AS (
     SELECT st.billing_guardian_id,
            centre_month_start(s.starts_at)              AS statement_month,

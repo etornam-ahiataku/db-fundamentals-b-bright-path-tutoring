@@ -16,7 +16,7 @@ history AS (
            e.event_id       AS id,
            e.event_type     AS entry,
            CASE WHEN e.event_type IN ('RESCHEDULED', 'REINSTATED')
-                THEN lag(e.starts_at) OVER (ORDER BY e.event_id) END AS moved_from,
+                THEN lag(e.starts_at) OVER (PARTITION BY e.session_id ORDER BY e.event_id) END AS moved_from,
            e.starts_at      AS slot_start,
            e.tutor_id,
            NULL::numeric    AS hourly_rate_ghs,

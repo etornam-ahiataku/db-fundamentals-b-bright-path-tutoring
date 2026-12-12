@@ -1,7 +1,11 @@
 package com.brightpath.db;
 
 import com.brightpath.TestDatabase;
+import com.brightpath.dao.SessionDao;
 import com.brightpath.demo.SeedRecords;
+import com.brightpath.model.ChangeReason;
+import com.brightpath.model.NewSession;
+import com.brightpath.model.Session;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
@@ -11,6 +15,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,9 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Two staff members book the same tutor and slot at the same moment, on separate
- * connections. The exclusion constraint makes the second wait for the first, then refuses
- * it: an application-side "is the slot free?" check could not guarantee this.
+ * Two staff members act at the same moment, on separate connections. The database makes the
+ * second wait for the first, then refuses it: an application-side "is it free?" check could
+ * not guarantee this.
  */
 class ConcurrentBookingTest {
 
@@ -57,6 +62,50 @@ class ConcurrentBookingTest {
             second.rollback();
         } finally {
             otherStaffMember.shutdownNow();
+        }
+    }
+
+    @Test
+    void onlyOneOfTwoStudentsGetsTheLastPlaceInAGroup() throws Exception {
+        DataSource dataSource = TestDatabase.dataSource();
+        long tutor = TestDatabase.staffId(SeedRecords.TUTOR_WITHOUT_SESSIONS);
+        long french = TestDatabase.subjectId(SeedRecords.SUBJECT_FRENCH);
+        OffsetDateTime slot = TestDatabase.freeSlotFor(tutor);
+        Session group = new SessionDao(new Transactions(dataSource)).book(TestDatabase.staffId(SeedRecords.MANAGER),
+                new NewSession(tutor, french, slot, slot.plusHours(1), 2, List.of(TestDatabase.studentId(SeedRecords.STUDENT_ABENA))),
+                ChangeReason.NONE);  // a group of 2 with one place left
+        ExecutorService otherStaffMember = Executors.newSingleThreadExecutor();
+
+        try (Connection first = openAsManager(dataSource); Connection second = openAsManager(dataSource)) {
+            join(first, group.id(), TestDatabase.studentId(SeedRecords.STUDENT_KOJO));  // takes the place, not committed yet
+
+            int secondBackend = backendPid(second);
+            Future<Integer> secondJoin = otherStaffMember.submit(
+                    () -> join(second, group.id(), TestDatabase.studentId(SeedRecords.STUDENT_ESI)));
+            assertTrue(TestDatabase.waitsForLockWithin(secondBackend, Duration.ofSeconds(10)),
+                    "the second student waits on the session row the first one locked");
+            assertFalse(secondJoin.isDone(), "the second student has not been added while it waits");
+
+            first.commit();
+
+            ExecutionException refused = assertThrows(ExecutionException.class, () -> secondJoin.get(10, TimeUnit.SECONDS));
+            SQLException cause = assertInstanceOf(SQLException.class, refused.getCause());
+            assertTrue(cause.getMessage().contains("is full"), cause.getMessage());
+            second.rollback();
+        } finally {
+            otherStaffMember.shutdownNow();
+        }
+
+        Session afterwards = new SessionDao(new Transactions(dataSource)).findById(group.id()).orElseThrow();
+        assertEquals(2, afterwards.studentIds().size(), "the group never holds more students than its capacity");
+    }
+
+    private static int join(Connection connection, long sessionId, long studentId) throws SQLException {
+        try (PreparedStatement participant = connection.prepareStatement(
+                "INSERT INTO session_participant (session_id, student_id) VALUES (?, ?)")) {
+            participant.setLong(1, sessionId);
+            participant.setLong(2, studentId);
+            return participant.executeUpdate();
         }
     }
 

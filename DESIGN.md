@@ -44,10 +44,11 @@ The legacy export shows the problems normalisation solves:
   `student_rate`. Whether a session counts as completed is worked out by a query, never
   stored.
 
-**One deliberate exception: the charge line.** `charge` copies the hourly rate and the
-length of the session. These are facts about a billing event at a point in time, not
-values that should follow later changes. A bill must still say what was charged after a
-rate is corrected. A check constraint (`charge_amount_matches`) keeps the amount equal to
+**One deliberate exception: the charge line.** `charge` copies the hourly rate, the length
+of the session, and who was billed with the session's date, subject and tutor. These are
+facts about a billing event at a point in time, not values that should follow later
+changes. A bill must still say what was charged, and to whom, after a rate is corrected, a
+session is corrected and re-delivered, or a family changes billing contact. A check constraint (`charge_amount_matches`) keeps the amount equal to
 rate × minutes ÷ 60, so the copies cannot contradict each other. The slot stored on each
 session event and the row snapshots in the audit log are records of the past for the
 same reason.
@@ -64,10 +65,11 @@ The rules are in the database, not in application code, so no program can forget
 | Every session has at least one student | Deferred constraint trigger, checked at `COMMIT` |
 | Allowed status changes only; a delivered session is fixed until a manager revokes it | Trigger on `session` |
 | Attendance only on delivered sessions; attending creates a charge; un-attending reverses it | Triggers on `session_participant` |
+| A progress note is written by the session's own tutor, after the session was delivered | Trigger on `progress_note` |
 | One valid rate per student per date | Partial unique index on non-voided entries |
 | Events, charges and audit entries cannot be inserted directly | Only the database's own triggers can insert them (`pg_trigger_depth()`); a new rate entry cannot arrive already voided |
 | History cannot be edited or deleted | One shared trigger on events, charges, notes and the audit log; rate entries may only be voided once |
-| Every change names its actor | `app_current_actor()`, called by every history trigger |
+| Every change names an active staff member as its actor (asserted by the application, see section 8) | `app_current_actor()`, called by every history trigger |
 | Nothing with history is cascade-deleted | Every foreign key is `ON DELETE RESTRICT`, except the billing-contact key (deferred `NO ACTION`, because PostgreSQL never defers `RESTRICT`) |
 
 ## 5. Double-booking: impossible by design
@@ -113,7 +115,8 @@ rebuilding.
   mistake is fixed by voiding the entry (who, when, why) and adding a correct one; a
   partial unique index stops two valid entries for the same date.
 - **Bills never change behind anyone's back.** When attendance is recorded, a trigger adds
-  a line to the `charge` ledger with the rate entry it used. Correcting attendance adds a
+  a line to the `charge` ledger with the rate entry it used, the billing contact, and the
+  session's date, subject and tutor at that moment. Correcting attendance adds a
   reversal; a manager revoking a wrongly marked delivery reverses every charge on it. A
   backdated rate correction changes no existing charge: the rate history says what should
   apply, the ledger says what was billed. Re-billing is a deliberate reversal plus a new
@@ -136,13 +139,24 @@ rebuilding.
   `true` makes it transaction-local: PostgreSQL clears it at `COMMIT` and `ROLLBACK`, so it
   cannot leak to the next user of a pooled connection, and history rows roll back together
   with the change they describe. A change with no valid actor is refused.
+- **What "who" guarantees, and what it does not.** The actor is *asserted by the
+  application*: the database checks that it names an active staff member and records it,
+  but it does not authenticate the person. The application connects through one shared
+  database account, so the database cannot see who is using it, and a client with that
+  account could name another staff member. Tying the actor to a login *is* possible in
+  PostgreSQL, but only if every staff member had their own database login and the
+  application connected as them; `app_current_actor()` could then compare the actor with
+  `session_user`. That changes how the application authenticates people, which is outside
+  this lab, so the audit trail is accurate for an honest application and is not
+  independent proof of identity (section 12).
 - **When.** History is stamped with `clock_timestamp()`, the moment of each change, so
   several steps in one transaction keep their real order.
 
 ## 9. Where the progress notes should live: PostgreSQL
 
 **Recommendation: keep them in PostgreSQL**, in `progress_note`, attached to a
-participant (one student in one session).
+participant (one student in one session). The database makes sure a note is written by the
+tutor who taught that session, and only once the session was delivered.
 
 - **They are always read with relational data.** A note only makes sense next to its
   session, student and tutor. Keeping it in the same database means one query, one
@@ -221,7 +235,11 @@ bill that staff cannot explain. Two views now answer a billing query from one pl
   student, date, subject, tutor, length and hourly rate.
 
 They are built on the charge ledger, so statements show exactly what was charged, and
-corrections are visible rather than hidden. February's statements add up to February's
+corrections are visible rather than hidden. Each line uses the billing contact and the
+session's date, subject and tutor recorded on the charge, so a later correction to the
+session or a change of billing contact never rewrites an old statement; names are shown as
+currently recorded. Missed and cancelled sessions are context rather than billing, so they
+follow the student's current billing contact. February's statements add up to February's
 revenue (2,100.00 GHS), and the Osei family's statement shows the rate rising from 50 to 60
 GHS on 15 February. Example queries are in `db/queries/family_statement.sql`.
 
@@ -230,11 +248,16 @@ GHS on 15 February. Example queries are in `db/queries/family_statement.sql`.
 - **A student can still be booked into two sessions at once.** The brief only requires the
   tutor rule; enforcing it per participant would need the slot copied onto participants or
   another locking trigger.
-- **Statements are addressed to the student's current billing contact.** If a family
-  changes billing contact, past statements move with the student.
-- **The database trusts the application's login.** It checks that the actor is an active
-  staff member, not who is typing, so a client that can connect could claim to be another
-  staff member. In production, separate database roles per application and staff login
-  would close this.
+- **The actor is asserted, not authenticated.** The database checks that the actor is an
+  active staff member, not that the person using the application is that staff member, so
+  a client with the application's database account could name someone else (section 8).
+  Per-staff database logins would close this but would change how the application
+  authenticates people.
+- **Tested only as the database superuser.** Every test ran as `postgres`. A production
+  deployment would give the application its own role without rights to change the schema
+  or switch triggers off; those privileges were not tested.
+- **No large-volume performance testing.** The data set is 41 legacy sessions. Indexes
+  cover every foreign key used for joins and the session date, but behaviour at thousands
+  of sessions a month was not measured.
 - **Legacy history times are import times**, because the real times were never recorded;
   the reasons on each imported event name the legacy row it came from.

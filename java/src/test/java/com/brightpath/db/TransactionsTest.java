@@ -6,10 +6,14 @@ import com.brightpath.demo.SeedRecords;
 import com.brightpath.model.Relationship;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -107,5 +111,45 @@ class TransactionsTest {
         }));
 
         assertTrue(refused.getMessage().contains("read-only transaction"), refused.getMessage());
+    }
+
+    @Test
+    void aCommittedChangeIsNotReportedAsFailedWhenTheConnectionCannotBeRestored() throws Exception {
+        String email = "restore.fails." + UUID.randomUUID() + "@example.com";
+        AtomicBoolean aborted = new AtomicBoolean();
+        try (Connection physical = TestDatabase.dataSource().getConnection()) {
+            // A connection that commits normally but then fails when autocommit is switched
+            // back on, as a broken network link would.
+            Connection failsAfterCommit = (Connection) Proxy.newProxyInstance(
+                    Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
+                    (proxy, method, args) -> {
+                        if (method.getName().equals("setAutoCommit") && Boolean.TRUE.equals(args[0])) {
+                            throw new SQLException("simulated failure restoring autocommit");
+                        }
+                        if (method.getName().equals("abort")) {
+                            aborted.set(true);
+                        }
+                        try {
+                            return method.invoke(physical, args);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
+            Transactions pooled = new Transactions(TestDatabase.singleReusedConnection(failsAfterCommit));
+
+            String result = pooled.write(manager, connection -> {
+                try (PreparedStatement insert = connection.prepareStatement(
+                        "INSERT INTO guardian (full_name, phone, email) VALUES ('Saved Anyway', '0240000010', ?)")) {
+                    insert.setString(1, email);
+                    insert.executeUpdate();
+                }
+                return "saved";
+            });
+
+            assertEquals("saved", result, "the caller is told the change succeeded");
+            assertTrue(aborted.get(), "the connection in an unknown state was aborted");
+            assertTrue(physical.isClosed(), "the aborted connection cannot be handed out again");
+        }
+        assertEquals(1, TestDatabase.countGuardiansWithEmail(email), "the change was committed");
     }
 }
