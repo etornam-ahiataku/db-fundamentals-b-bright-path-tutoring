@@ -1,6 +1,7 @@
 package com.brightpath.db;
 
 import com.brightpath.TestDatabase;
+import com.brightpath.demo.SeedRecords;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
@@ -8,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -19,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Two staff members book the same tutor and slot at the same moment, on separate
@@ -30,18 +33,20 @@ class ConcurrentBookingTest {
     @Test
     void onlyOneOfTwoSimultaneousBookingsSucceeds() throws Exception {
         DataSource dataSource = TestDatabase.dataSource();
-        long tutor = TestDatabase.staffId("Ms Owusu");
-        long french = TestDatabase.subjectId("French");
+        long tutor = TestDatabase.staffId(SeedRecords.TUTOR_WITHOUT_SESSIONS);
+        long french = TestDatabase.subjectId(SeedRecords.SUBJECT_FRENCH);
         OffsetDateTime slot = TestDatabase.freeSlotFor(tutor);
         ExecutorService otherStaffMember = Executors.newSingleThreadExecutor();
 
         try (Connection first = openAsManager(dataSource); Connection second = openAsManager(dataSource)) {
-            book(first, tutor, french, slot, TestDatabase.studentId("Abena Osei"));  // not committed yet
+            book(first, tutor, french, slot, TestDatabase.studentId(SeedRecords.STUDENT_ABENA));  // not committed yet
 
+            int secondBackend = backendPid(second);
             Future<Long> secondBooking = otherStaffMember.submit(
-                    () -> book(second, tutor, french, slot, TestDatabase.studentId("Kojo Mensah")));
-            Thread.sleep(500);
-            assertFalse(secondBooking.isDone(), "the second booking waits for the first to finish");
+                    () -> book(second, tutor, french, slot, TestDatabase.studentId(SeedRecords.STUDENT_KOJO)));
+            assertTrue(TestDatabase.waitsForLockWithin(secondBackend, Duration.ofSeconds(10)),
+                    "the second booking waits on the first booking's lock");
+            assertFalse(secondBooking.isDone(), "the second booking has not finished while it waits");
 
             first.commit();
 
@@ -55,10 +60,18 @@ class ConcurrentBookingTest {
         }
     }
 
+    private static int backendPid(Connection connection) throws SQLException {
+        try (PreparedStatement select = connection.prepareStatement("SELECT pg_backend_pid()");
+             ResultSet row = select.executeQuery()) {
+            row.next();
+            return row.getInt(1);
+        }
+    }
+
     private static Connection openAsManager(DataSource dataSource) throws SQLException {
         Connection connection = dataSource.getConnection();
         connection.setAutoCommit(false);
-        Transactions.declareActor(connection, TestDatabase.staffId("Centre manager"));
+        Transactions.declareActor(connection, TestDatabase.staffId(SeedRecords.MANAGER));
         return connection;
     }
 

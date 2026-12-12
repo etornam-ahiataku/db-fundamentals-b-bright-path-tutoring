@@ -5,6 +5,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Opens connections and runs work on them in a transaction, so every data-access class
@@ -20,6 +22,8 @@ import java.util.Objects;
  * connection pool expects.
  */
 public final class Transactions {
+
+    private static final Logger LOG = Logger.getLogger(Transactions.class.getName());
 
     /** The transaction-local settings the database's triggers read. */
     private static final String ACTOR_SETTING = "app.actor_id";
@@ -96,6 +100,7 @@ public final class Transactions {
         try {
             connection.rollback();
         } catch (SQLException rollbackFailure) {
+            LOG.log(Level.WARNING, "Rollback failed after: " + cause, rollbackFailure);
             cause.addSuppressed(rollbackFailure);
         }
     }
@@ -104,6 +109,7 @@ public final class Transactions {
         try {
             connection.setAutoCommit(autoCommit);
         } catch (SQLException restoreFailure) {
+            LOG.log(Level.WARNING, "Could not restore autocommit after: " + cause, restoreFailure);
             cause.addSuppressed(restoreFailure);
         }
     }

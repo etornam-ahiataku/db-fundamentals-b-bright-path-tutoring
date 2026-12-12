@@ -1,5 +1,6 @@
 package com.brightpath;
 
+import com.brightpath.config.CentreTime;
 import com.brightpath.config.DatabaseConfig;
 
 import javax.sql.DataSource;
@@ -9,18 +10,16 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 
 /**
  * Test support for the integration tests, which run against a built bright_path database
  * (db/build.sql) using the same BP_DB_* environment variables as the application.
  */
 public final class TestDatabase {
-
-    public static final ZoneId CENTRE_TIME = ZoneId.of("Africa/Accra");
 
     private TestDatabase() {
     }
@@ -62,15 +61,31 @@ public final class TestDatabase {
     public static OffsetDateTime freeSlotFor(long tutorId) {
         LocalDate day = LocalDate.parse(queryString("""
                 SELECT greatest(DATE '2030-01-01',
-                                coalesce(max((ends_at AT TIME ZONE 'Africa/Accra')::date) + 1, DATE '2030-01-01'))::text
+                                coalesce(max(centre_date(ends_at)) + 1, DATE '2030-01-01'))::text
                 FROM session WHERE tutor_id = ?::bigint
                 """, Long.toString(tutorId)));
-        return day.atTime(LocalTime.of(16, 0)).atZone(CENTRE_TIME).toOffsetDateTime();
+        return day.atTime(LocalTime.of(16, 0)).atZone(CentreTime.ZONE).toOffsetDateTime();
     }
 
     /** Connections the application currently holds open, seen from a separate connection. */
     public static long openApplicationConnections() {
         return queryLong("SELECT count(*) FROM pg_stat_activity WHERE application_name = ?", DatabaseConfig.APPLICATION_NAME);
+    }
+
+    /**
+     * Polls until the given backend is blocked waiting for a lock, or the timeout passes.
+     * Used to prove one transaction waits for another without guessing with a fixed sleep.
+     */
+    public static boolean waitsForLockWithin(int backendPid, Duration timeout) throws InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (System.nanoTime() < deadline) {
+            if (queryLong("SELECT count(*) FROM pg_stat_activity WHERE pid = ?::int AND wait_event_type = 'Lock'",
+                    Integer.toString(backendPid)) == 1) {
+                return true;
+            }
+            Thread.sleep(20);
+        }
+        return false;
     }
 
     public static long countStudentsNamed(String fullName) {

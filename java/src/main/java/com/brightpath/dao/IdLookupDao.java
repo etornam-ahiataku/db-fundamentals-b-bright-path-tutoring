@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.OptionalLong;
 
 /** Looks up the IDs of reference data (staff, subjects) by name. */
-public final class ReferenceDao {
+public final class IdLookupDao {
 
     private static final String STAFF_BY_NAME =
             "SELECT staff_id FROM staff_member WHERE full_name = ? AND is_active";
@@ -17,7 +17,7 @@ public final class ReferenceDao {
 
     private final Transactions transactions;
 
-    public ReferenceDao(Transactions transactions) {
+    public IdLookupDao(Transactions transactions) {
         this.transactions = Objects.requireNonNull(transactions, "transactions");
     }
 

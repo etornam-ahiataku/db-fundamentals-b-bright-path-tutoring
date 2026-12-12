@@ -5,8 +5,9 @@ import com.brightpath.db.BookingConflictException;
 import com.brightpath.db.EntityNotFoundException;
 import com.brightpath.db.RuleViolationException;
 import com.brightpath.db.Transactions;
-import com.brightpath.model.ChangeReason;
+import com.brightpath.demo.SeedRecords;
 import com.brightpath.model.ChangeReason.Initiator;
+import com.brightpath.model.ChangeReason;
 import com.brightpath.model.NewSession;
 import com.brightpath.model.Session;
 import com.brightpath.model.SessionFormat;
@@ -37,12 +38,12 @@ class SessionDaoTest {
     @BeforeAll
     static void connect() {
         sessions = new SessionDao(new Transactions(TestDatabase.dataSource()));
-        manager = TestDatabase.staffId("Centre manager");
-        tutor = TestDatabase.staffId("Ms Owusu");
-        french = TestDatabase.subjectId("French");
-        abena = TestDatabase.studentId("Abena Osei");
-        kojo = TestDatabase.studentId("Kojo Mensah");
-        esi = TestDatabase.studentId("Esi Quaye");
+        manager = TestDatabase.staffId(SeedRecords.MANAGER);
+        tutor = TestDatabase.staffId(SeedRecords.TUTOR_WITHOUT_SESSIONS);
+        french = TestDatabase.subjectId(SeedRecords.SUBJECT_FRENCH);
+        abena = TestDatabase.studentId(SeedRecords.STUDENT_ABENA);
+        kojo = TestDatabase.studentId(SeedRecords.STUDENT_KOJO);
+        esi = TestDatabase.studentId(SeedRecords.STUDENT_ESI);
     }
 
     @BeforeEach
@@ -86,6 +87,15 @@ class SessionDaoTest {
         assertThrows(BookingConflictException.class, () -> bookOneToOne(slot.plusMinutes(30), kojo));
 
         assertEquals(List.of(first), sessionsThatDay());
+    }
+
+    @Test
+    void findForTutorIncludesASessionRunningIntoTheWindow() {
+        Session booked = bookOneToOne(slot, abena);  // 16:00 to 17:00
+
+        assertEquals(List.of(booked), sessions.findForTutor(tutor, slot.plusMinutes(30), slot.plusHours(2)));
+        assertTrue(sessions.findForTutor(tutor, slot.plusHours(1), slot.plusHours(2)).isEmpty(),
+                "a session ending exactly when the window starts does not overlap it");
     }
 
     @Test
@@ -157,7 +167,7 @@ class SessionDaoTest {
 
     @Test
     void bookingASubjectTheTutorIsNotListedForIsRefused() {
-        long maths = TestDatabase.subjectId("Maths");
+        long maths = TestDatabase.subjectId(SeedRecords.SUBJECT_MATHS);
 
         RuleViolationException refused = assertThrows(RuleViolationException.class, () -> sessions.book(manager,
                 NewSession.oneToOne(tutor, maths, slot, slot.plusHours(1), abena), ChangeReason.NONE));

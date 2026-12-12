@@ -45,7 +45,7 @@ public final class SessionDao {
 
     private static final String FIND_BY_ID = SELECT_SESSION + " WHERE s.session_id = ?" + GROUP_BY;
     private static final String FIND_FOR_TUTOR = SELECT_SESSION
-            + " WHERE s.tutor_id = ? AND s.starts_at >= ? AND s.starts_at < ?" + GROUP_BY + " ORDER BY s.starts_at";
+            + " WHERE s.tutor_id = ? AND s.starts_at < ? AND s.ends_at > ?" + GROUP_BY + " ORDER BY s.starts_at";
 
     private static final String INSERT_SESSION = """
             INSERT INTO session (tutor_id, subject_id, session_format, capacity, starts_at, ends_at)
@@ -100,13 +100,16 @@ public final class SessionDao {
         return transactions.read(connection -> find(connection, sessionId));
     }
 
-    /** A tutor's sessions starting in [from, to), in time order. */
+    /**
+     * A tutor's sessions that overlap [from, to), in time order, including any that start
+     * before {@code from} and run into the period.
+     */
     public List<Session> findForTutor(long tutorId, OffsetDateTime from, OffsetDateTime to) {
         return transactions.read(connection -> {
             try (PreparedStatement select = connection.prepareStatement(FIND_FOR_TUTOR)) {
                 select.setLong(1, tutorId);
-                select.setObject(2, from);
-                select.setObject(3, to);
+                select.setObject(2, to);
+                select.setObject(3, from);
                 try (ResultSet rows = select.executeQuery()) {
                     List<Session> sessions = new ArrayList<>();
                     while (rows.next()) {

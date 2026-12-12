@@ -1,7 +1,8 @@
 package com.brightpath.demo;
 
+import com.brightpath.config.CentreTime;
 import com.brightpath.config.DatabaseConfig;
-import com.brightpath.dao.ReferenceDao;
+import com.brightpath.dao.IdLookupDao;
 import com.brightpath.dao.SessionDao;
 import com.brightpath.dao.StudentDao;
 import com.brightpath.db.BookingConflictException;
@@ -17,7 +18,6 @@ import com.brightpath.model.Student;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
@@ -28,7 +28,7 @@ import java.util.List;
  */
 public final class Demo {
 
-    private static final ZoneId CENTRE_TIME = ZoneId.of("Africa/Accra");
+    private static final int MAX_DAYS_AHEAD = 366;
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm");
 
     private Demo() {
@@ -36,15 +36,15 @@ public final class Demo {
 
     public static void main(String[] args) {
         Transactions transactions = new Transactions(DatabaseConfig.fromEnvironment());
-        ReferenceDao reference = new ReferenceDao(transactions);
+        IdLookupDao lookup = new IdLookupDao(transactions);
         StudentDao students = new StudentDao(transactions);
         SessionDao sessions = new SessionDao(transactions);
 
-        long manager = reference.activeStaffId("Centre manager").orElseThrow();
-        long tutor = reference.activeStaffId("Ms Owusu").orElseThrow();
-        long french = reference.subjectId("French").orElseThrow();
+        long manager = lookup.activeStaffId(SeedRecords.MANAGER).orElseThrow();
+        long tutor = lookup.activeStaffId(SeedRecords.TUTOR_WITHOUT_SESSIONS).orElseThrow();
+        long french = lookup.subjectId(SeedRecords.SUBJECT_FRENCH).orElseThrow();
         Student abena = students.findAll().stream()
-                .filter(student -> student.fullName().equals("Abena Osei"))
+                .filter(student -> student.fullName().equals(SeedRecords.STUDENT_ABENA))
                 .findFirst().orElseThrow();
 
         heading("Students: create, read, update");
@@ -56,7 +56,7 @@ public final class Demo {
         show("Students on record", students.findAll().size());
 
         heading("Sessions: create, read, update, delete (cancel)");
-        OffsetDateTime start = firstFreeDay(sessions, tutor).atTime(LocalTime.of(16, 0)).atZone(CENTRE_TIME).toOffsetDateTime();
+        OffsetDateTime start = firstFreeDay(sessions, tutor).atTime(LocalTime.of(16, 0)).atZone(CentreTime.ZONE).toOffsetDateTime();
 
         Session booked = sessions.book(manager,
                 NewSession.oneToOne(tutor, french, start, start.plusHours(1), kwame.id()),
@@ -93,23 +93,26 @@ public final class Demo {
         show("Deactivated", students.deactivate(manager, kwame.id()));
     }
 
-    /** The first day from tomorrow on which the tutor has no sessions at all. */
+    /** The first day, from tomorrow and within a year, on which the tutor has no sessions. */
     private static LocalDate firstFreeDay(SessionDao sessions, long tutorId) {
-        LocalDate day = LocalDate.now(CENTRE_TIME).plusDays(1);
-        while (!sessions.findForTutor(tutorId, startOf(day), startOf(day.plusDays(1))).isEmpty()) {
-            day = day.plusDays(1);
+        LocalDate tomorrow = LocalDate.now(CentreTime.ZONE).plusDays(1);
+        for (int offset = 0; offset < MAX_DAYS_AHEAD; offset++) {
+            LocalDate day = tomorrow.plusDays(offset);
+            if (sessions.findForTutor(tutorId, startOf(day), startOf(day.plusDays(1))).isEmpty()) {
+                return day;
+            }
         }
-        return day;
+        throw new IllegalStateException("The tutor has no free day in the next " + MAX_DAYS_AHEAD + " days");
     }
 
     private static OffsetDateTime startOf(LocalDate day) {
-        return day.atStartOfDay(CENTRE_TIME).toOffsetDateTime();
+        return day.atStartOfDay(CentreTime.ZONE).toOffsetDateTime();
     }
 
     private static String describe(Session session) {
         return "session " + session.id() + ", " + session.status() + ", "
-                + WHEN.format(session.startsAt().atZoneSameInstant(CENTRE_TIME)) + " to "
-                + session.endsAt().atZoneSameInstant(CENTRE_TIME).toLocalTime()
+                + WHEN.format(session.startsAt().atZoneSameInstant(CentreTime.ZONE)) + " to "
+                + session.endsAt().atZoneSameInstant(CentreTime.ZONE).toLocalTime()
                 + ", tutor " + session.tutorId() + ", students " + session.studentIds();
     }
 
