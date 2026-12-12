@@ -8,14 +8,21 @@ CREATE TABLE staff_member (
     staff_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     full_name  text    NOT NULL CHECK (btrim(full_name) <> ''),
     role       text    NOT NULL CHECK (role IN ('MANAGER', 'ADMIN', 'TUTOR', 'SYSTEM')),
-    is_active  boolean NOT NULL DEFAULT true
+    is_active  boolean NOT NULL DEFAULT true,
+    -- Target of tutor_is_tutor_staff_fk, so only TUTOR staff can be tutors.
+    CONSTRAINT staff_member_id_role_unique UNIQUE (staff_id, role)
 );
 COMMENT ON TABLE staff_member IS 'Everyone who changes data, including the "Data migration" system account. Every recorded change names one of these rows.';
 
 CREATE TABLE tutor (
-    tutor_id bigint PRIMARY KEY REFERENCES staff_member (staff_id) ON DELETE RESTRICT
+    tutor_id bigint PRIMARY KEY,
+    role     text   NOT NULL DEFAULT 'TUTOR' CHECK (role = 'TUTOR'),
+    -- A tutor must be a staff member whose role is TUTOR. The same key stops that staff
+    -- member's role being changed while they are a tutor.
+    CONSTRAINT tutor_is_tutor_staff_fk FOREIGN KEY (tutor_id, role)
+        REFERENCES staff_member (staff_id, role) ON DELETE RESTRICT
 );
-COMMENT ON TABLE tutor IS 'Subtype of staff_member: a tutor is a staff member who teaches.';
+COMMENT ON TABLE tutor IS 'Subtype of staff_member: a tutor is a staff member, with the TUTOR role, who teaches.';
 
 CREATE TABLE subject (
     subject_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -116,17 +123,20 @@ COMMENT ON TABLE session IS 'A booked slot for one tutor. status is the tutor''s
 CREATE TABLE session_event (
     event_id     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     session_id   bigint      NOT NULL REFERENCES session (session_id) ON DELETE RESTRICT,
-    event_type   text        NOT NULL CHECK (event_type IN
-                     ('BOOKED', 'RESCHEDULED', 'CANCELLED', 'REINSTATED', 'DELIVERED', 'DELIVERY_REVOKED')),
-    tutor_id     bigint      NOT NULL REFERENCES tutor (tutor_id) ON DELETE RESTRICT,
-    starts_at    timestamptz NOT NULL,
-    ends_at      timestamptz NOT NULL,
-    initiated_by text        CHECK (initiated_by IN ('STUDENT', 'GUARDIAN', 'TUTOR', 'CENTRE')),
-    reason       text,
-    recorded_by  bigint      NOT NULL REFERENCES staff_member (staff_id) ON DELETE RESTRICT,
-    recorded_at  timestamptz NOT NULL
+    event_type     text        NOT NULL CHECK (event_type IN ('BOOKED', 'RESCHEDULED', 'DETAILS_CHANGED',
+                       'CANCELLED', 'REINSTATED', 'DELIVERED', 'DELIVERY_REVOKED')),
+    tutor_id       bigint      NOT NULL REFERENCES tutor (tutor_id) ON DELETE RESTRICT,
+    subject_id     bigint      NOT NULL REFERENCES subject (subject_id) ON DELETE RESTRICT,
+    session_format text        NOT NULL,
+    capacity       smallint    NOT NULL,
+    starts_at      timestamptz NOT NULL,
+    ends_at        timestamptz NOT NULL,
+    initiated_by   text        CHECK (initiated_by IN ('STUDENT', 'GUARDIAN', 'TUTOR', 'CENTRE')),
+    reason         text,
+    recorded_by    bigint      NOT NULL REFERENCES staff_member (staff_id) ON DELETE RESTRICT,
+    recorded_at    timestamptz NOT NULL
 );
-COMMENT ON TABLE session_event IS 'Business history of each session, written by triggers. Each row holds the slot after the event.';
+COMMENT ON TABLE session_event IS 'Business history of each session, written only by triggers. Each row holds the session as it stood after the event.';
 
 CREATE TABLE session_participant (
     session_id bigint NOT NULL REFERENCES session (session_id) ON DELETE RESTRICT,

@@ -1,7 +1,9 @@
--- Session lifecycle. Every change of slot or status writes one session_event row.
+-- Session lifecycle. Every change to a session writes one session_event row holding the
+-- session as it stands afterwards.
 --
 --   new        -> SCHEDULED   BOOKED
 --   SCHEDULED  -> SCHEDULED   RESCHEDULED       (new time or tutor)
+--   any        -> same        DETAILS_CHANGED   (new subject, format or capacity only)
 --   SCHEDULED  -> CANCELLED   CANCELLED
 --   CANCELLED  -> SCHEDULED   REINSTATED        (same or new slot)
 --   SCHEDULED  -> DELIVERED   DELIVERED         (only once the session has started)
@@ -11,8 +13,10 @@
 
 CREATE FUNCTION write_session_event(p_session session, p_event_type text) RETURNS void
 LANGUAGE sql AS $$
-    INSERT INTO session_event (session_id, event_type, tutor_id, starts_at, ends_at, initiated_by, reason)
-    VALUES (p_session.session_id, p_event_type, p_session.tutor_id, p_session.starts_at, p_session.ends_at,
+    INSERT INTO session_event (session_id, event_type, tutor_id, subject_id, session_format, capacity,
+                               starts_at, ends_at, initiated_by, reason)
+    VALUES (p_session.session_id, p_event_type, p_session.tutor_id, p_session.subject_id,
+            p_session.session_format, p_session.capacity, p_session.starts_at, p_session.ends_at,
             app_initiated_by(), app_change_reason());
 $$;
 
@@ -102,6 +106,11 @@ BEGIN
             RAISE EXCEPTION 'Session % has % active participants, more than the new capacity %',
                 NEW.session_id, v_active, NEW.capacity;
         END IF;
+    END IF;
+
+    -- A change of subject, format or capacity alone is still part of the session's history.
+    IF v_event IS NULL AND v_session_changed THEN
+        v_event := 'DETAILS_CHANGED';
     END IF;
 
     IF v_event IS NOT NULL THEN

@@ -37,6 +37,14 @@ BEGIN
                pg_temp.student('Kojo Mensah')),
         '%student_rate_hourly_rate_ghs_check%');
 
+    -- A tutor is a staff member with the TUTOR role.
+    PERFORM pg_temp.expect_error('a manager cannot be registered as a tutor',
+        format('INSERT INTO tutor (tutor_id) VALUES (%s)', pg_temp.staff('Centre manager')),
+        '%tutor_is_tutor_staff_fk%');
+    PERFORM pg_temp.expect_error('a tutor''s staff role cannot be changed while they are a tutor',
+        format($q$UPDATE staff_member SET role = 'ADMIN' WHERE staff_id = %s$q$, pg_temp.staff('Mr Adjei')),
+        '%tutor_is_tutor_staff_fk%');
+
     -- Delete rules (RESTRICT): nothing with history can be removed.
     PERFORM pg_temp.expect_error('a guardian with students cannot be deleted',
         $q$DELETE FROM guardian WHERE email = 'osei.g@example.com'$q$, '%violates foreign key constraint%');
