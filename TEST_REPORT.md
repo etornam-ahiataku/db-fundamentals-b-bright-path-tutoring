@@ -12,11 +12,11 @@ Windows 11.
 | Area | Checks | Passed | Failed | Not tested | Blocked |
 |---|---|---|---|---|---|
 | Build and legacy-import reconciliation (`db/build.sql`) | 27 | 27 | 0 | 0 | 0 |
-| Database tests (`db/tests/run_tests.sql`) | 112 | 112 | 0 | 0 | 0 |
+| Database tests (`db/tests/run_tests.sql`) | 122 | 122 | 0 | 0 | 0 |
 | Business-question answers checked against the CSV evidence | 5 | 5 | 0 | 0 | 0 |
-| Java tests (`mvn test`: integration and unit) | 35 | 35 | 0 | 0 | 0 |
+| Java tests (`mvn test`: integration and unit) | 37 | 37 | 0 | 0 | 0 |
 | Java demo (`mvn compile exec:java`) | 1 | 1 | 0 | 0 | 0 |
-| Items not covered | 6 | | | 6 | 0 |
+| Items not covered | 5 | | | 5 | 0 |
 
 No test failed in the final run, and nothing was blocked.
 
@@ -45,10 +45,10 @@ reconciliation checks (R1a to R11b, MODEL.md section 9.5). All passed, including
 | Historical rate on a date, one valid rate per date, voiding, forged stamps and pre-voided entries refused | `test_05_rates.sql` | 12 | Passed |
 | Charges at the historical rate, reversals, backdated corrections, manager-only revocation, charges cannot be inserted directly, ledger integrity | `test_06_billing.sql` | 14 | Passed |
 | Audit history, actor required, rollback leaves no audit entry, audit entries cannot be inserted directly, actor cleared at COMMIT and ROLLBACK | `test_07_actor_and_audit.sql` | 10 | Passed |
-| Progress notes amended without losing the original | `test_08_notes.sql` | 5 | Passed |
+| Progress notes amended without losing the original; only the session's own tutor may write or amend a note, and only once the session is delivered | `test_08_notes.sql` | 9 | Passed |
 | Group sessions: per-student charges and notes, all-absent group | `test_09_group_sessions.sql` | 3 | Passed |
-| The five business queries, run from their own files | `test_10_business_questions.sql` | 8 | Passed |
-| Family statements (the improvement) | `test_11_family_statements.sql` | 5 | Passed |
+| The five business queries, run from their own files; tutors and students with the same name stay separate (Q1, Q3); each session's history stays separate when several sessions match (Q4) | `test_10_business_questions.sql` | 11 | Passed |
+| Family statements (the improvement); old lines keep the billed date, subject, tutor and billing contact after a correction or a change of billing contact | `test_11_family_statements.sql` | 8 | Passed |
 
 ### Business-question answers
 
@@ -67,7 +67,7 @@ database):
 
 | Required area | Test | Checks | Result |
 |---|---|---|---|
-| Database connectivity | every integration test class | 28 | Passed |
+| Database connectivity | every integration test class | 30 | Passed |
 | Create, read, update, delete: students (delete deactivates) | `StudentDaoTest` | 10 | Passed |
 | Create, read, update, delete: sessions (update reschedules, delete cancels); finding sessions that overlap a period | `SessionDaoTest` | 12 | Passed |
 | Parameterised queries: hostile input stored as plain text | `StudentDaoTest.sqlInInputIsStoredAsPlainText` | 1 | Passed |
@@ -76,7 +76,9 @@ database):
 | Resource handling: every connection closed after success and failure | `TransactionsTest` | 1 | Passed |
 | Reused (pooled) connection: no actor left over, autocommit restored | `TransactionsTest` | 1 | Passed |
 | Reads run read-only: a write inside a read is refused | `TransactionsTest` | 1 | Passed |
+| A change committed before autocommit could be restored is reported as saved, and the connection is aborted rather than reused | `TransactionsTest` | 1 | Passed |
 | Two simultaneous bookings of one slot on separate connections: the second waits on a lock, then is refused (`23P01`) | `ConcurrentBookingTest` | 1 | Passed |
+| Two students joining the last place in a group at the same moment: the second waits on the session row, then is refused; the group never exceeds its capacity | `ConcurrentBookingTest` | 1 | Passed |
 | Error translation: plain-language messages, batch errors unwrapped, error types (no database needed) | `SqlErrorsTest` | 5 | Passed |
 | A change reason over 500 characters is refused before reaching the database | `ChangeReasonTest` | 2 | Passed |
 
@@ -103,6 +105,11 @@ purpose, the tests were run, and the code was restored:
 | Removed `SET TRANSACTION READ ONLY` from `Transactions.read` | `TransactionsTest` |
 | Made `SessionDao.findForTutor` match only sessions starting in the period | `SessionDaoTest` |
 | Removed the plain-language messages from `SqlErrors` | `SqlErrorsTest` (2 tests) |
+| Removed the trigger that checks a note's author and session | `test_08` |
+| Ran the previous Q1, Q3 and Q4 (grouping by name; `LAG` without `PARTITION BY`) | `test_10` (one check each) |
+| Restored the previous statement view (current session and billing contact) | `test_11` |
+| Restored the previous `Transactions` (autocommit restored outside the protected block) | `TransactionsTest` |
+| Removed the session-row lock from the capacity trigger | `ConcurrentBookingTest` (group-place race) |
 
 ## Defects found during testing, and fixed
 
@@ -121,6 +128,10 @@ purpose, the tests were run, and the code was restored:
 | `Transactions.read` could write to tables without an actor (found in review) | Reads run in a `READ ONLY` transaction |
 | `SessionDao.findForTutor` missed a session that started before the period but ran into it (found in review) | It now returns every session overlapping the period |
 | The concurrency test proved "the second booking waits" with a fixed half-second sleep (found in review) | It now waits until PostgreSQL reports the second connection blocked on a lock |
+| A tutor could write a note on another tutor's session, or on a session not yet delivered (found in review) | A trigger on `progress_note` requires the session's own tutor and a delivered session |
+| Q1 and Q3 grouped by name, so two people with the same name would be merged; Q4's `LAG` was not partitioned by session (found in review) | Q1 and Q3 group by id and name; Q4 uses `PARTITION BY e.session_id` |
+| Statement lines read the session and billing contact as they are now, so a correction or a change of billing contact rewrote old lines (found in review) | Each charge records its billing contact and the session's start, subject and tutor; statements read those |
+| A failure to restore autocommit after a successful commit was reported as a failed change, and the connection could be reused (found in review) | It is logged, the caller gets the result, and the connection is aborted |
 
 ## Not tested
 
@@ -128,9 +139,8 @@ purpose, the tests were run, and the code was restored:
 |---|---|
 | The README's PowerShell commands (`docker run` with `${PWD}`, setting `$env:` variables) | The equivalent bash commands were run instead, from Git Bash |
 | Java versions other than 21 | Only Java 21 was used to build and run |
-| Performance with large data volumes | The data set is 41 sessions; no load testing was done |
-| Database roles and privileges | Everything ran as the `postgres` superuser; separate application roles are a production step |
-| Concurrent bookings racing for the last place in a group | The capacity trigger locks the session row, but only the double-booking race was tested |
+| Performance with large data volumes | The data set is 41 sessions; no load testing was done. Kept as a documented limitation (DESIGN.md section 12) |
+| Database roles and privileges | Everything ran as the `postgres` superuser. Kept as a documented limitation (DESIGN.md section 12): a production role without schema or trigger rights was not set up or tested |
 | Running the business-question tests with a Windows-native `psql` | They read the query files with `cat`, so they are run inside the container |
 
 ## Code review

@@ -172,6 +172,10 @@ erDiagram
         numeric hourly_rate_ghs "copied from the rate entry"
         integer duration_minutes "copied from the session"
         numeric amount_ghs "rate x minutes / 60; negative for a reversal"
+        bigint billed_guardian_id FK "billing contact at billing time"
+        timestamptz session_starts_at "session start at billing time"
+        bigint subject_id FK "subject at billing time"
+        bigint tutor_id FK "tutor at billing time"
         bigint reverses_charge_id FK, UK "empty unless a reversal"
         bigint recorded_by FK
         timestamptz recorded_at
@@ -309,6 +313,8 @@ default `ON UPDATE NO ACTION`.
 | F21 | `progress_note.recorded_by` → `staff_member` | RESTRICT | No | |
 | F22 | `audit_log.changed_by` → `staff_member` | RESTRICT | No | There is deliberately **no** key from `audit_log` to the audited row: the log must outlive the row, and one log table covers many tables. |
 | F23 | `legacy.session_map.session_id` → `session` | RESTRICT | No | Empty for the quarantined row |
+| F24 | `charge.billed_guardian_id` → `guardian` | RESTRICT | No | Who the charge was billed to, at billing time |
+| F25 | `charge.subject_id` → `subject`; `charge.tutor_id` → `tutor` | RESTRICT | No | The session's subject and tutor at billing time |
 
 Two consequences worth knowing:
 
@@ -463,6 +469,8 @@ events are typed and easy to query, while the audit log is complete but generic.
 - When a participant is marked `ATTENDED`, a database trigger adds a **charge** with:
   - the rate entry valid on the session's date (and a copy of its rate);
   - the session's length in minutes;
+  - the student's billing contact, and the session's start, subject and tutor, as they
+    are at that moment (a reversal copies them from the charge it reverses);
   - the amount: rate × minutes ÷ 60.
 - If there is no valid rate for that date, recording attendance fails, so an unpriced
   session can never be delivered unnoticed.
@@ -493,6 +501,7 @@ events are typed and easy to query, while the audit log is complete but generic.
 | Billing contact is one of the student's guardians | Composite foreign key F6, `student(student_id, billing_guardian_id)` → `student_guardian`, `ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED` (section 5.2) | `COMMIT` |
 | A charge uses its own student's rate | Composite foreign key F15 | Every insert |
 | Amount = rate × minutes ÷ 60 | Check constraint on `charge` | Every insert |
+| A note is written by the session's own tutor, once the session is delivered | Trigger on `progress_note` (it locks the session row while it checks) | Every new note |
 | One valid rate per student per date | Partial unique index on non-voided entries | Every insert and void |
 | Append-only records | One shared trigger that rejects `UPDATE` and `DELETE` (for rates, only the one-time void stamp is allowed) | Always |
 | Events, charges and audit entries come only from the database's own triggers | A trigger that refuses any insert not made by another trigger (`pg_trigger_depth()`) | Every insert |
@@ -543,8 +552,9 @@ tables**.
   **supersedes** the old one. The old text stays readable, and each note can be
   superseded only once, so a note's versions form one chain. The *current* note is the
   one nothing has superseded.
-- `author_id` is the tutor who wrote the note. `recorded_by` and `recorded_at` say who
-  entered it and when. These differ only for imported notes, which "Data migration"
+- `author_id` is the tutor who wrote the note, and must be the tutor who taught that
+  session; a note can only be written once the session is delivered. `recorded_by` and
+  `recorded_at` say who entered it and when. These differ only for imported notes, which "Data migration"
   entered on the tutors' behalf.
 - Why PostgreSQL rather than a document store: see A19.
 
@@ -586,9 +596,12 @@ The audit trail is only as good as its "who". The design:
    in an explicit transaction: declare the actor, make the change, commit.
 6. **Reason and initiator** for session events are passed the same way
    (`app.change_reason`, `app.initiated_by`), and are also transaction-local.
-7. **Trust boundary.** The database trusts the application to have logged the staff
-   member in; it does not check passwords itself. That is normal for an application
-   database, and is recorded as an assumption (A26).
+7. **Trust boundary.** The actor is asserted by the application, not authenticated by
+   the database. The database checks that it names an active staff member, but the
+   application uses one shared database account, so a client with that account could
+   name another staff member. Tying the actor to a database login would need a login per
+   staff member, which changes how the application authenticates people, so it is
+   recorded as an assumption (A26) and a known limitation (DESIGN.md section 12).
 
 The **audit log** covers every table whose rows are changed in place: session,
 session participant, student, guardian, student–guardian, staff member, tutor,
@@ -610,8 +623,9 @@ changed and already record who and when.
   student and the date, not on the session, so it lives in `student_rate`.
 - **Derived values are not stored**, except one: whether a session counts as completed
   is worked out by a query.
-- **The deliberate exception: the charge line.** It copies the rate and the length
-  because it is a record of what was billed **at a point in time**. Those copies are
+- **The deliberate exception: the charge line.** It copies the rate, the length, the
+  billing contact and the session's start, subject and tutor, because it is a record of
+  what was billed **at a point in time**. Those copies are
   facts about the billing event, not facts that depend on another non-key column and
   are expected to change with it. A check constraint keeps the amount consistent with
   them.
@@ -770,7 +784,7 @@ technical choice made during design and recorded here.
 | A23 | Phone number format | Free text; a fixed format | Ghanaian 10-digit local numbers, checked by a constraint | All supplied numbers follow it. | Decided |
 | A24 | Session length | Fixed 60 minutes; any length | Any length, with the end after the start | All legacy sessions are 60 minutes, but nothing says they must be. | Decided |
 | A25 | Time of day a rate takes effect | Exact time; whole day | From the start of its `effective_from` date | The change log is dated by day only. | Decided |
-| A26 | How the database knows the acting staff member | Pass the actor as a column on every write; a session-level setting; a transaction-local setting | Transaction-local setting, required by every history trigger | Cannot leak between pooled connections, disappears on rollback, and the application cannot forget it (section 7). The database trusts the application's login. | Approved |
+| A26 | How the database knows the acting staff member | Pass the actor as a column on every write; a session-level setting; a transaction-local setting | Transaction-local setting, required by every history trigger | Cannot leak between pooled connections, disappears on rollback, and the application cannot forget it (section 7). The actor is asserted by the application and checked against active staff, not authenticated by the database; per-staff database logins would be needed for that. | Approved |
 | A27 | Two rate entries with the same effective date; correcting a wrong rate | Latest recorded wins; edit in place; void and re-enter | At most one valid entry per student and date; a wrong entry is voided (who, when, why) and a new one added | Corrections stay visible and duplicates are impossible. Past charges are unaffected (section 6.4). | Approved |
 | A28 | Correcting a progress note | Edit in place; edit with an audit copy; append a superseding note | Append a superseding note; the original stays | Notes can be fixed without destroying what was first written. | Approved |
 | A29 | What is a "completed" session? Question 1 says both "deliver" and "completed sessions". | (a) Every delivered session; (b) a delivered session with at least one student attended | **(b).** A completed session is a delivered session at which at least one student attended. Question 1's answer counts completed sessions, with delivered sessions shown alongside as context. | Question 1's measure is "completed sessions"; the business's data separates `COMPLETED` from `NO_SHOW`; and question 2 earns revenue from "completed sessions", which only (b) agrees with, since no-shows are not charged. A group with every student absent is delivered but not completed (section 6.2). | Approved |

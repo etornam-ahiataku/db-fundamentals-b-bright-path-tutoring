@@ -5,6 +5,11 @@
 -- COMMIT and at ROLLBACK, so it can never carry over to the next user of a pooled
 -- connection. Every history trigger calls app_current_actor(), so a change without an
 -- actor is rejected.
+--
+-- The actor is asserted by the application, not authenticated here: the database checks
+-- that it is an active staff member, but anyone with the application's database account
+-- could name another one. Binding it to a login would need one database login per staff
+-- member (compared with session_user), which is outside this design (DESIGN.md sec. 12).
 
 CREATE FUNCTION app_current_actor() RETURNS bigint
 LANGUAGE plpgsql STABLE AS $$
