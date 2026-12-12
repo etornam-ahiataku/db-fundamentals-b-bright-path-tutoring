@@ -21,14 +21,14 @@ ALTER DATABASE bright_path SET timezone TO 'Africa/Accra';
 \ir schema/05_history_protection.sql
 \ir schema/06_session_rules.sql
 \ir schema/07_participant_and_billing_rules.sql
-\ir schema/09_family_statements.sql
+\ir schema/08_family_statements.sql
 
 \echo 'Importing legacy data...'
 \ir seed/01_load_legacy_csv.sql
 \ir seed/02_import_legacy.sql
 
 -- Added only after the import, so the 18 legacy exceptions are kept (decision D2).
-\ir schema/08_tutor_subject_rule.sql
+\ir schema/09_tutor_subject_rule.sql
 
 \echo 'Reconciling the import...'
 \ir seed/03_reconcile.sql
