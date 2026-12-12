@@ -19,7 +19,10 @@ import java.util.logging.Logger;
  *       so it can never leak to the next user of a connection.</li>
  * </ul>
  * Either way the connection is handed back with its original autocommit setting, as a
- * connection pool expects.
+ * connection pool expects. If that setting cannot be restored, or a rollback fails, the
+ * connection is in an unknown state: it is aborted so it can never be handed out again.
+ * A failure after a successful COMMIT is logged but not reported as a failed change,
+ * because the change is already saved.
  */
 public final class Transactions {
 
@@ -57,7 +60,11 @@ public final class Transactions {
         });
     }
 
-    /** Declares who is acting in the current transaction. */
+    /**
+     * Declares who is acting in the current transaction. The database checks that this is an
+     * active staff member and records it on every change; it trusts the application to have
+     * authenticated that person.
+     */
     public static void declareActor(Connection connection, long actorId) throws SQLException {
         setLocal(connection, ACTOR_SETTING, Long.toString(actorId));
     }
@@ -77,11 +84,18 @@ public final class Transactions {
                 result = work.execute(connection);
                 connection.commit();  // deferred constraints are checked here
             } catch (SQLException | RuntimeException e) {
-                rollbackQuietly(connection, e);
-                restoreQuietly(connection, autoCommit, e);
+                boolean rolledBack = rollbackQuietly(connection, e);
+                boolean restored = restoreQuietly(connection, autoCommit, e);
+                if (!rolledBack || !restored) {
+                    discard(connection);
+                }
                 throw e;
             }
-            connection.setAutoCommit(autoCommit);
+            // The change is committed. Failing to restore the connection is not a failed
+            // change, so it is logged and the connection discarded instead of reported.
+            if (!restoreQuietly(connection, autoCommit, null)) {
+                discard(connection);
+            }
             return result;
         } catch (SQLException e) {
             throw SqlErrors.translate(e);
@@ -96,21 +110,43 @@ public final class Transactions {
         }
     }
 
-    private static void rollbackQuietly(Connection connection, Exception cause) {
+    /** Rolls back; on failure logs it, attaches it to {@code cause}, and returns false. */
+    private static boolean rollbackQuietly(Connection connection, Exception cause) {
         try {
             connection.rollback();
+            return true;
         } catch (SQLException rollbackFailure) {
             LOG.log(Level.WARNING, "Rollback failed after: " + cause, rollbackFailure);
             cause.addSuppressed(rollbackFailure);
+            return false;
         }
     }
 
-    private static void restoreQuietly(Connection connection, boolean autoCommit, Exception cause) {
+    /**
+     * Restores autocommit; on failure logs it, attaches it to {@code cause} when there is
+     * one (there is none after a successful commit), and returns false.
+     */
+    private static boolean restoreQuietly(Connection connection, boolean autoCommit, Exception cause) {
         try {
             connection.setAutoCommit(autoCommit);
+            return true;
         } catch (SQLException restoreFailure) {
-            LOG.log(Level.WARNING, "Could not restore autocommit after: " + cause, restoreFailure);
-            cause.addSuppressed(restoreFailure);
+            LOG.log(Level.WARNING, cause == null
+                    ? "Could not restore autocommit after a committed transaction"
+                    : "Could not restore autocommit after: " + cause, restoreFailure);
+            if (cause != null) {
+                cause.addSuppressed(restoreFailure);
+            }
+            return false;
+        }
+    }
+
+    /** Aborts a connection in an unknown state, so no pool can hand it out again. */
+    private static void discard(Connection connection) {
+        try {
+            connection.abort(Runnable::run);
+        } catch (SQLException | RuntimeException abortFailure) {
+            LOG.log(Level.WARNING, "Could not abort a connection in an unknown state", abortFailure);
         }
     }
 }
