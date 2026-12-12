@@ -5,13 +5,26 @@ import org.postgresql.util.ServerErrorMessage;
 
 import java.sql.BatchUpdateException;
 import java.sql.SQLException;
+import java.util.Map;
 
-/** Turns a {@link SQLException} into an unchecked exception that says what went wrong. */
+/**
+ * Turns a {@link SQLException} into an unchecked exception that says what went wrong.
+ *
+ * <p>Refusals by the business rules people meet most often get a plain-language message,
+ * followed by the constraint name in brackets so support staff can trace it. Messages
+ * raised by the database's own rule triggers are already written for people and are kept.
+ */
 final class SqlErrors {
 
     private static final String EXCLUSION_VIOLATION = "23P01";
     private static final String INTEGRITY_VIOLATION_CLASS = "23";
     private static final String RAISED_BY_TRIGGER = "P0001";
+
+    private static final Map<String, String> RULE_MESSAGES = Map.of(
+            "session_no_tutor_overlap", "The tutor is already booked for an overlapping session",
+            "session_tutor_subject_fk", "The tutor is not listed for this subject",
+            "student_billing_contact_fk", "The billing contact must be one of the student's linked guardians",
+            "session_event_reason_length", "A change reason is limited to 500 characters");
 
     private SqlErrors() {
     }
@@ -19,7 +32,7 @@ final class SqlErrors {
     static DataAccessException translate(SQLException e) {
         SQLException cause = rootCause(e);
         String state = cause.getSQLState();
-        String message = serverMessage(cause);
+        String message = describe(cause);
         if (EXCLUSION_VIOLATION.equals(state)) {
             return new BookingConflictException(message, e);
         }
@@ -37,11 +50,15 @@ final class SqlErrors {
         return e;
     }
 
-    /** The database's own message, without the driver's "ERROR:" prefix and context lines. */
-    private static String serverMessage(SQLException e) {
-        if (e instanceof PSQLException psql) {
+    /** A plain-language message for known rules, otherwise the database's own message. */
+    private static String describe(SQLException e) {
+        if (e instanceof PSQLException psql && psql.getServerErrorMessage() != null) {
             ServerErrorMessage server = psql.getServerErrorMessage();
-            if (server != null && server.getMessage() != null) {
+            String constraint = server.getConstraint();
+            if (constraint != null && RULE_MESSAGES.containsKey(constraint)) {
+                return RULE_MESSAGES.get(constraint) + " (" + constraint + ")";
+            }
+            if (server.getMessage() != null) {
                 return server.getMessage();
             }
         }

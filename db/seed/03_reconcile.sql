@@ -69,8 +69,8 @@ VALUES
            AND (st.full_name, t.full_name, sub.name, s.starts_at, s.ends_at)
                IS DISTINCT FROM
                (raw.student_name, raw.tutor, raw.subject,
-                raw.scheduled_for::timestamp AT TIME ZONE 'Africa/Accra',
-                (raw.scheduled_for::timestamp + make_interval(mins => raw.duration_min::int)) AT TIME ZONE 'Africa/Accra'))::text),
+                centre_instant(raw.scheduled_for::timestamp),
+                centre_instant(raw.scheduled_for::timestamp + make_interval(mins => raw.duration_min::int))))::text),
 
 ('R5a', 'Students',  (SELECT count(DISTINCT student_name) FROM raw)::text,          (SELECT count(*) FROM student)::text),
 ('R5b', 'Guardians (emails ignoring letter case)',

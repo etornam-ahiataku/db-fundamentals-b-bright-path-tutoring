@@ -2,6 +2,7 @@ package com.brightpath.db;
 
 import com.brightpath.TestDatabase;
 import com.brightpath.dao.StudentDao;
+import com.brightpath.demo.SeedRecords;
 import com.brightpath.model.Relationship;
 import org.junit.jupiter.api.Test;
 
@@ -17,8 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TransactionsTest {
 
     private final Transactions transactions = new Transactions(TestDatabase.dataSource());
-    private final long manager = TestDatabase.staffId("Centre manager");
-    private final long oseiFamily = TestDatabase.billingGuardianOf("Abena Osei");
+    private final long manager = TestDatabase.staffId(SeedRecords.MANAGER);
+    private final long oseiFamily = TestDatabase.billingGuardianOf(SeedRecords.STUDENT_ABENA);
 
     @Test
     void workThatFailsHalfwayIsRolledBack() {
@@ -100,7 +101,7 @@ class TransactionsTest {
     void readsCannotWrite() {
         DataAccessException refused = assertThrows(DataAccessException.class, () -> transactions.read(connection -> {
             try (PreparedStatement update = connection.prepareStatement("UPDATE subject SET name = name WHERE name = ?")) {
-                update.setString(1, "Maths");
+                update.setString(1, SeedRecords.SUBJECT_MATHS);
                 return update.executeUpdate();
             }
         }));

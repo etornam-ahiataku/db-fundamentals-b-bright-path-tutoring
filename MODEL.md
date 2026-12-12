@@ -596,22 +596,6 @@ tutor–subject.
 Append-only tables (rates, charges, events, notes) do not need it: their rows are never
 changed and already record who and when.
 
-## 7a. Can every business question be answered reliably?
-
-Expected results below are worked out from the CSV evidence (session 40 quarantined,
-rates rebuilt).
-
-| # | Question | Answered from | Logic | Expected result |
-|---|---|---|---|---|
-| 1 | Completed sessions per tutor, February, including tutors with none | `tutor` **LEFT JOIN** February `session` rows | **Answer:** count completed sessions (delivered, with at least one `ATTENDED` participant; section 6.2). Delivered sessions are shown alongside as context. | **Completed: Adjei 13, Tetteh 12, Bonsu 7, Owusu 0.** Delivered (context): Adjei 14, Tetteh 12, Bonsu 10, Owusu 0. |
-| 2 | Revenue by subject at the rate of the day | `charge` → `session` → `subject` | Sum of charge amounts, reversals included, for February sessions | English 700, Science 620, French 440, Maths 340 GHS (total 2,100) |
-| 3 | Students with 2 or more cancelled or no-show sessions in February | `session_participant` → `session` | Count a student's participations where the session is `CANCELLED` or attendance is `NO_SHOW` or `WITHDRAWN`; keep counts of 2 or more | Selorm Agbeko: 4 (2 cancelled, 2 no-shows) |
-| 4 | Full history and charged rate of Abena Osei's Science session on 2025-02-19 | `session_event` + `charge` | Events in order, each with the slot it moved from; plus the charge line | Booked 12 Feb 18:00 → rescheduled to 13 Feb 18:00 → rescheduled to 19 Feb 18:00 → delivered. Charged 60.00 GHS (60 GHS/h × 60 min). |
-| 5 | A student's rate on a date | `student_rate` | Valid entry with the latest `effective_from` on or before the date | Kojo Mensah on 2025-02-10: 60 GHS |
-
-February is taken as `2025-02-01 00:00` up to, but not including, `2025-03-01 00:00`,
-Africa/Accra time.
-
 ## 8. How the model reaches third normal form (3NF)
 
 - **1NF (one value per field):** `tutors.csv` packs several subjects into one field;
@@ -795,3 +779,19 @@ technical choice made during design and recorded here.
 | A32 | Removing a subject from a tutor's listing | Allow deletion; block while sessions rely on it | Blocked while sessions rely on it | The listing explains past bookings. Retiring a listing (e.g. an "active" flag) is left for a later version. | Decided |
 | A33 | Could a charge point at another student's rate entry? | Trust the trigger; add a composite key | Composite key F15 on `(rate_id, student_id)` | It costs one unique key and makes the mistake impossible rather than unlikely. | Decided |
 | A34 | Delete rule for the billing-contact key (F6), given that PostgreSQL never defers `RESTRICT` | `RESTRICT` like every other key; deferred `NO ACTION` | `ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED` | Lets a student be enrolled, or a billing contact swapped, in one transaction, while still rejecting a bad end result at `COMMIT` (section 5.2). | Decided |
+
+## 12. Can every business question be answered reliably?
+
+Expected results below are worked out from the CSV evidence (session 40 quarantined,
+rates rebuilt).
+
+| # | Question | Answered from | Logic | Expected result |
+|---|---|---|---|---|
+| 1 | Completed sessions per tutor, February, including tutors with none | `tutor` **LEFT JOIN** February `session` rows | **Answer:** count completed sessions (delivered, with at least one `ATTENDED` participant; section 6.2). Delivered sessions are shown alongside as context. | **Completed: Adjei 13, Tetteh 12, Bonsu 7, Owusu 0.** Delivered (context): Adjei 14, Tetteh 12, Bonsu 10, Owusu 0. |
+| 2 | Revenue by subject at the rate of the day | `charge` → `session` → `subject` | Sum of charge amounts, reversals included, for February sessions | English 700, Science 620, French 440, Maths 340 GHS (total 2,100) |
+| 3 | Students with 2 or more cancelled or no-show sessions in February | `session_participant` → `session` | Count a student's participations where the session is `CANCELLED` or attendance is `NO_SHOW` or `WITHDRAWN`; keep counts of 2 or more | Selorm Agbeko: 4 (2 cancelled, 2 no-shows) |
+| 4 | Full history and charged rate of Abena Osei's Science session on 2025-02-19 | `session_event` + `charge` | Events in order, each with the slot it moved from; plus the charge line | Booked 12 Feb 18:00 → rescheduled to 13 Feb 18:00 → rescheduled to 19 Feb 18:00 → delivered. Charged 60.00 GHS (60 GHS/h × 60 min). |
+| 5 | A student's rate on a date | `student_rate` | Valid entry with the latest `effective_from` on or before the date | Kojo Mensah on 2025-02-10: 60 GHS |
+
+February is taken as `2025-02-01 00:00` up to, but not including, `2025-03-01 00:00`,
+Africa/Accra time.

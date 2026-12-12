@@ -14,7 +14,7 @@ ALTER DATABASE bright_path SET timezone TO 'Africa/Accra';
 \connect bright_path
 
 \echo 'Creating schema...'
-\ir schema/01_extensions_and_schemas.sql
+\ir schema/01_setup.sql
 \ir schema/02_tables.sql
 \ir schema/03_system_account.sql
 \ir schema/04_actor_and_audit.sql

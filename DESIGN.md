@@ -26,6 +26,7 @@ in place, and every such change is recorded.
 | **Delivery and attendance are separate facts** | `session.status` (`SCHEDULED`, `DELIVERED`, `CANCELLED`) is the tutor's side; `session_participant.attendance` (`ATTENDED`, `NO_SHOW`, `WITHDRAWN`) is each student's. A group session is delivered even if every student is absent. A *completed* session (question 1) is a delivered one with at least one student attending, which matches the business's own `COMPLETED` status and question 2's revenue. |
 | **Tutors are a subtype of staff** | Every change must name the person who made it, and tutors make changes too. One `staff_member` table gives every history row a single, checkable actor. |
 | **Guardians are linked many-to-many, with one required billing contact** | Families can have two parents or other authorised adults. `student.billing_guardian_id` is a required column, so "exactly one billing contact" holds by design. A deferred foreign key makes sure that contact is one of the student's own guardians. |
+| **Centre time is named in one place** | Instants are stored as `timestamptz`. Converting to and from the centre's calendar (Africa/Accra) goes through three small SQL functions (`centre_instant`, `centre_date`, `centre_month_start`) and one Java constant (`CentreTime.ZONE`), so dates such as "February" or "the day of the session" mean the same thing everywhere. |
 | **The legacy files are loaded verbatim into a separate `legacy` schema** | Nothing is discarded or silently changed. The import replays every row through the live rules, records each data-quality problem in `legacy.import_issue`, and the build fails unless 27 reconciliation checks pass (41 source rows = 38 sessions + 2 rows of history + 1 quarantined row; ledger 2,100.00 GHS). |
 
 ## 3. How the schema reaches third normal form
@@ -64,7 +65,7 @@ The rules are in the database, not in application code, so no program can forget
 | Allowed status changes only; a delivered session is fixed until a manager revokes it | Trigger on `session` |
 | Attendance only on delivered sessions; attending creates a charge; un-attending reverses it | Triggers on `session_participant` |
 | One valid rate per student per date | Partial unique index on non-voided entries |
-| History cannot be forged | Events, charges and audit entries can only be inserted by the database's own triggers (`pg_trigger_depth()`); a new rate entry cannot arrive already voided |
+| Events, charges and audit entries cannot be inserted directly | Only the database's own triggers can insert them (`pg_trigger_depth()`); a new rate entry cannot arrive already voided |
 | History cannot be edited or deleted | One shared trigger on events, charges, notes and the audit log; rate entries may only be voided once |
 | Every change names its actor | `app_current_actor()`, called by every history trigger |
 | Nothing with history is cascade-deleted | Every foreign key is `ON DELETE RESTRICT`, except the billing-contact key (deferred `NO ACTION`, because PostgreSQL never defers `RESTRICT`) |
@@ -181,10 +182,21 @@ exercises the database rules that matter:
   `app.*` settings), commits or rolls back, restores the connection for reuse, and
   translates `SQLException` into `BookingConflictException`, `RuleViolationException` or
   `DataAccessException`. Every DAO gets this behaviour without repeating it.
-- `dao.StudentDao`, `dao.SessionDao` (and `dao.ReferenceDao` for id lookups) hold the SQL.
+- `dao.StudentDao`, `dao.SessionDao` (and `dao.IdLookupDao` for finding ids by name) hold the SQL.
   Every statement is a `PreparedStatement` with bound parameters, and every `Connection`,
   `PreparedStatement` and `ResultSet` is closed by try-with-resources.
-- `model` holds immutable records; `demo.Demo` is the runnable demonstration.
+- `model` holds immutable records; `demo.Demo` is the runnable demonstration, and
+  `demo.SeedRecords` names the imported records the demo and the tests use.
+- Refusals by the common rules (double-booking, unlisted subject, billing contact) are
+  reported in plain language with the constraint name in brackets; messages from the
+  database's rule triggers are already plain language and are passed on as they are.
+  Rollback failures are logged as warnings with `java.util.logging`, so no logging
+  library is needed.
+- **No connection pool, deliberately.** The demo and tests run a handful of short
+  transactions, so `PGSimpleDataSource` (a new connection each time) is enough. Because
+  everything depends on `javax.sql.DataSource`, a pool such as HikariCP can be swapped in
+  without changing any other class, and the tests already prove the layer is safe on a
+  reused connection.
 
 **SOLID, where it earns its place.** Each class has one job (connections and transactions;
 SQL for one entity; mapping rows). DAOs depend on the `DataSource` abstraction, which the

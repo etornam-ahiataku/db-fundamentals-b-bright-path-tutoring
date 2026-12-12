@@ -4,6 +4,7 @@ import com.brightpath.TestDatabase;
 import com.brightpath.db.EntityNotFoundException;
 import com.brightpath.db.RuleViolationException;
 import com.brightpath.db.Transactions;
+import com.brightpath.demo.SeedRecords;
 import com.brightpath.model.Relationship;
 import com.brightpath.model.Student;
 import org.junit.jupiter.api.BeforeAll;
@@ -25,8 +26,8 @@ class StudentDaoTest {
     @BeforeAll
     static void connect() {
         students = new StudentDao(new Transactions(TestDatabase.dataSource()));
-        manager = TestDatabase.staffId("Centre manager");
-        oseiFamily = TestDatabase.billingGuardianOf("Abena Osei");
+        manager = TestDatabase.staffId(SeedRecords.MANAGER);
+        oseiFamily = TestDatabase.billingGuardianOf(SeedRecords.STUDENT_ABENA);
     }
 
     private static String uniqueName(String base) {
@@ -51,7 +52,7 @@ class StudentDaoTest {
         var all = students.findAll();
 
         assertTrue(all.contains(created));
-        assertTrue(all.stream().anyMatch(student -> student.fullName().equals("Kojo Mensah")));
+        assertTrue(all.stream().anyMatch(student -> student.fullName().equals(SeedRecords.STUDENT_KOJO)));
     }
 
     @Test

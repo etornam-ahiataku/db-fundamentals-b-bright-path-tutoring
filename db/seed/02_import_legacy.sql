@@ -134,8 +134,8 @@ BEGIN
                      AND prev.scheduled_for = chain.rescheduled_from
                 )
                 SELECT session_id, rescheduled_from,
-                       scheduled_for::timestamp AT TIME ZONE 'Africa/Accra' AS starts_at,
-                       (scheduled_for::timestamp + make_interval(mins => duration_min::int)) AT TIME ZONE 'Africa/Accra' AS ends_at
+                       centre_instant(scheduled_for::timestamp) AS starts_at,
+                       centre_instant(scheduled_for::timestamp + make_interval(mins => duration_min::int)) AS ends_at
                 FROM chain
                 ORDER BY depth DESC
             LOOP
@@ -185,8 +185,8 @@ BEGIN
             WHERE s.tutor_id = v_tutor_id
               AND s.status <> 'CANCELLED'
               AND tstzrange(s.starts_at, s.ends_at, '[)') &&
-                  tstzrange(r.scheduled_for::timestamp AT TIME ZONE 'Africa/Accra',
-                            (r.scheduled_for::timestamp + make_interval(mins => r.duration_min::int)) AT TIME ZONE 'Africa/Accra', '[)')
+                  tstzrange(centre_instant(r.scheduled_for::timestamp),
+                            centre_instant(r.scheduled_for::timestamp + make_interval(mins => r.duration_min::int)), '[)')
             ORDER BY m.legacy_session_id::int
             LIMIT 1;
 

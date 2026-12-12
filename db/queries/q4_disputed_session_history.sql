@@ -8,7 +8,7 @@ WITH disputed AS (
     WHERE st.full_name = 'Abena Osei'
       AND sub.name = 'Science'
       AND s.status = 'DELIVERED'
-      AND (s.starts_at AT TIME ZONE 'Africa/Accra')::date = DATE '2025-02-19'
+      AND centre_date(s.starts_at) = DATE '2025-02-19'
 ),
 history AS (
     SELECT e.recorded_at,
