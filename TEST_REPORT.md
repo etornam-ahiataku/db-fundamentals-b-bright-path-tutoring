@@ -16,7 +16,7 @@ Windows 11.
 | Business-question answers checked against the CSV evidence | 5 | 5 | 0 | 0 | 0 |
 | Java tests (`mvn test`: integration and unit) | 35 | 35 | 0 | 0 | 0 |
 | Java demo (`mvn compile exec:java`) | 1 | 1 | 0 | 0 | 0 |
-| Items not covered | 7 | | | 7 | 0 |
+| Items not covered | 6 | | | 6 | 0 |
 
 No test failed in the final run, and nothing was blocked.
 
@@ -132,7 +132,6 @@ purpose, the tests were run, and the code was restored:
 | Database roles and privileges | Everything ran as the `postgres` superuser; separate application roles are a production step |
 | Concurrent bookings racing for the last place in a group | The capacity trigger locks the session row, but only the double-booking race was tested |
 | Running the business-question tests with a Windows-native `psql` | They read the query files with `cat`, so they are run inside the container |
-| The CI workflow on GitHub | It runs once the branch is pushed. Its database steps were run locally from a separate client container, as CI does, and its Java steps are the ones run above |
 
 ## Code review
 
