@@ -92,5 +92,10 @@ BEGIN
     PERFORM pg_temp.ok('subject, format and capacity changes are recorded as events',
         v_events = 'BOOKED English ONE_TO_ONE/1 > DETAILS_CHANGED French ONE_TO_ONE/1 > DETAILS_CHANGED French GROUP/3'
         AND EXISTS (SELECT 1 FROM session_event WHERE session_id = v_session AND reason = 'Switched to French'));
+
+    PERFORM pg_temp.expect_error('a change reason longer than 500 characters is refused',
+        format($q$SELECT set_config('app.change_reason', repeat('x', 501), true);
+                  UPDATE session SET status = 'CANCELLED' WHERE session_id = %s$q$, v_session),
+        '%session_event_reason_length%');
 END $$;
 ROLLBACK;

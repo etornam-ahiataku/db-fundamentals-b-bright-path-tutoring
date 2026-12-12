@@ -81,7 +81,7 @@ CREATE TABLE student_rate (
     recorded_at     timestamptz  NOT NULL,
     voided_by       bigint       REFERENCES staff_member (staff_id) ON DELETE RESTRICT,
     voided_at       timestamptz,
-    void_reason     text,
+    void_reason     text CONSTRAINT student_rate_void_reason_length CHECK (char_length(void_reason) <= 500),
     -- Target of charge_rate_fk (F15), so a charge can only use its own student's rate.
     CONSTRAINT student_rate_id_student_unique UNIQUE (rate_id, student_id),
     CONSTRAINT student_rate_void_complete CHECK (
@@ -132,7 +132,7 @@ CREATE TABLE session_event (
     starts_at      timestamptz NOT NULL,
     ends_at        timestamptz NOT NULL,
     initiated_by   text        CHECK (initiated_by IN ('STUDENT', 'GUARDIAN', 'TUTOR', 'CENTRE')),
-    reason         text,
+    reason         text        CONSTRAINT session_event_reason_length CHECK (char_length(reason) <= 500),
     recorded_by    bigint      NOT NULL REFERENCES staff_member (staff_id) ON DELETE RESTRICT,
     recorded_at    timestamptz NOT NULL
 );
@@ -255,8 +255,11 @@ CREATE TABLE legacy.import_issue (
 );
 COMMENT ON TABLE legacy.import_issue IS 'Every data-quality problem found in the legacy files, with the decision taken.';
 
--- Indexes on foreign keys used for joins and lookups. Primary keys, unique constraints and
--- the exclusion constraint (tutor_id first) already provide indexes for the rest.
+-- Indexes on foreign keys, for joins and for the checks RESTRICT makes when a parent row is
+-- deleted. Primary keys, unique constraints and the exclusion constraint (tutor_id first)
+-- already cover the rest. The staff "who" columns (recorded_by, voided_by, changed_by) are
+-- deliberately not indexed: staff are deactivated, never deleted, and nothing looks rows up
+-- by who recorded them, so an index would only slow every insert.
 
 CREATE INDEX student_billing_guardian_idx   ON student (billing_guardian_id);
 CREATE INDEX student_guardian_guardian_idx  ON student_guardian (guardian_id);
@@ -266,3 +269,8 @@ CREATE INDEX session_event_session_idx      ON session_event (session_id);
 CREATE INDEX session_participant_student_idx ON session_participant (student_id);
 CREATE INDEX charge_participant_idx         ON charge (session_id, student_id);
 CREATE INDEX progress_note_participant_idx  ON progress_note (session_id, student_id);
+CREATE INDEX progress_note_author_idx       ON progress_note (author_id);
+CREATE INDEX tutor_subject_subject_idx      ON tutor_subject (subject_id);
+CREATE INDEX session_event_tutor_idx        ON session_event (tutor_id);
+CREATE INDEX session_event_subject_idx      ON session_event (subject_id);
+CREATE INDEX charge_rate_idx                ON charge (rate_id);
