@@ -70,14 +70,26 @@ BEGIN
         AND (SELECT attendance FROM session_participant WHERE session_id = v_session) IS NULL
         AND v_events = 'BOOKED > DELIVERED > DELIVERY_REVOKED > CANCELLED');
 
-    -- Ledger integrity.
+    -- Ledger integrity. Charges come only from attendance, never from a direct INSERT.
+    PERFORM pg_temp.expect_error('a charge cannot be inserted directly (e.g. billing a no-show)',
+        format($q$INSERT INTO charge (session_id, student_id, rate_id, hourly_rate_ghs, duration_minutes, amount_ghs)
+                  SELECT sp.session_id, sp.student_id, v.rate_id, v.hourly_rate_ghs, 60, v.hourly_rate_ghs
+                  FROM session_participant sp
+                  CROSS JOIN LATERAL valid_rate_on(sp.student_id, '2025-02-20') v
+                  WHERE sp.session_id = %s$q$, pg_temp.legacy_session('25')),
+        '%written by the database itself%');
+
+    -- Second line of defence, tested with the direct-insert guard switched off for one
+    -- statement (undone with it).
     PERFORM pg_temp.expect_error('a reversal must mirror the charge it reverses',
-        format($q$INSERT INTO charge (session_id, student_id, rate_id, hourly_rate_ghs, duration_minutes, amount_ghs, reverses_charge_id)
+        format($q$ALTER TABLE charge DISABLE TRIGGER charge_written_by_database;
+                  INSERT INTO charge (session_id, student_id, rate_id, hourly_rate_ghs, duration_minutes, amount_ghs, reverses_charge_id)
                   SELECT session_id, student_id, rate_id, hourly_rate_ghs, duration_minutes, -1.00, charge_id
                   FROM charge WHERE session_id = %s AND reverses_charge_id IS NULL LIMIT 1$q$, pg_temp.legacy_session('1')),
         '%must mirror%');
     PERFORM pg_temp.expect_error('a charge cannot use another student''s rate',
-        format($q$INSERT INTO charge (session_id, student_id, rate_id, hourly_rate_ghs, duration_minutes, amount_ghs)
+        format($q$ALTER TABLE charge DISABLE TRIGGER charge_written_by_database;
+                  INSERT INTO charge (session_id, student_id, rate_id, hourly_rate_ghs, duration_minutes, amount_ghs)
                   SELECT c.session_id, c.student_id, r.rate_id, c.hourly_rate_ghs, c.duration_minutes, c.amount_ghs
                   FROM charge c, student_rate r
                   WHERE c.session_id = %s AND r.student_id <> c.student_id LIMIT 1$q$, pg_temp.legacy_session('1')),

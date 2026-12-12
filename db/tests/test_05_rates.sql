@@ -19,6 +19,10 @@ BEGIN
     PERFORM pg_temp.expect_error('a second valid rate for the same date is rejected',
         format($q$INSERT INTO student_rate (student_id, hourly_rate_ghs, effective_from) VALUES (%s, 75, '2025-02-15')$q$, v_kojo),
         '%student_rate_one_valid_per_date%');
+    PERFORM pg_temp.expect_error('a rate entry cannot be inserted already voided (e.g. in someone else''s name)',
+        format($q$INSERT INTO student_rate (student_id, hourly_rate_ghs, effective_from, voided_by, voided_at, void_reason)
+                  VALUES (%s, 99, '2031-01-01', %s, '2020-01-01', 'forged')$q$, v_kojo, pg_temp.staff('Mr Adjei')),
+        '%cannot already be voided%');
 
     -- A wrong entry is voided and re-entered; nothing is overwritten.
     INSERT INTO student_rate (student_id, hourly_rate_ghs, effective_from) VALUES (v_kojo, 800, '2027-01-01')
