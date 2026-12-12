@@ -113,6 +113,31 @@ BEGIN
     RETURN NEW;
 END $$;
 
+-- A progress note is written by the tutor who taught the session, after it was delivered.
+CREATE FUNCTION progress_note_rules() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_tutor_id bigint;
+    v_status   text;
+BEGIN
+    -- FOR SHARE stops the session's tutor or status changing until this note is saved.
+    SELECT tutor_id, status INTO v_tutor_id, v_status
+    FROM session WHERE session_id = NEW.session_id
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RETURN NEW;  -- the foreign key reports the missing session
+    END IF;
+    IF v_status <> 'DELIVERED' THEN
+        RAISE EXCEPTION 'Notes can only be written for a delivered session (session % is %)', NEW.session_id, v_status;
+    END IF;
+    IF NEW.author_id IS DISTINCT FROM v_tutor_id THEN
+        RAISE EXCEPTION 'Only the tutor who taught session % can write its notes', NEW.session_id;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER progress_note_author_and_session BEFORE INSERT ON progress_note
+    FOR EACH ROW EXECUTE FUNCTION progress_note_rules();
 CREATE TRIGGER session_participant_rules BEFORE INSERT OR UPDATE ON session_participant
     FOR EACH ROW EXECUTE FUNCTION participant_before_change();
 CREATE TRIGGER session_participant_billing AFTER UPDATE OF attendance ON session_participant
