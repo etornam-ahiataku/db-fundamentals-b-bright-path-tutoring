@@ -29,7 +29,7 @@ BEGIN
     SELECT * INTO v_event FROM session_event WHERE session_id = v_session AND event_type = 'CANCELLED';
     PERFORM pg_temp.ok('the cancellation records who asked, why, who recorded it and when',
         v_event.initiated_by = 'STUDENT' AND v_event.reason = 'Family travelling'
-        AND v_event.recorded_by = pg_temp.staff('Centre manager') AND v_event.recorded_at = now());
+        AND v_event.recorded_by = pg_temp.staff('Centre manager') AND v_event.recorded_at BETWEEN now() AND clock_timestamp());
 
     SELECT * INTO v_event FROM session_event WHERE session_id = v_session AND event_type = 'REINSTATED';
     PERFORM pg_temp.ok('each event stores the slot after the change',

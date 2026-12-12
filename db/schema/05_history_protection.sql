@@ -14,7 +14,7 @@ CREATE FUNCTION stamp_recorded_by() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
     NEW.recorded_by := app_current_actor();
-    NEW.recorded_at := now();
+    NEW.recorded_at := clock_timestamp();
     RETURN NEW;
 END $$;
 
@@ -46,7 +46,7 @@ BEGIN
         RAISE EXCEPTION 'A reason is required to void rate entry %', OLD.rate_id;
     END IF;
     NEW.voided_by := app_current_actor();
-    NEW.voided_at := now();
+    NEW.voided_at := clock_timestamp();
     RETURN NEW;
 END $$;
 
