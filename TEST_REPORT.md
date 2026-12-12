@@ -12,11 +12,11 @@ Windows 11.
 | Area | Checks | Passed | Failed | Not tested | Blocked |
 |---|---|---|---|---|---|
 | Build and legacy-import reconciliation (`db/build.sql`) | 27 | 27 | 0 | 0 | 0 |
-| Database tests (`db/tests/run_tests.sql`) | 111 | 111 | 0 | 0 | 0 |
+| Database tests (`db/tests/run_tests.sql`) | 112 | 112 | 0 | 0 | 0 |
 | Business-question answers checked against the CSV evidence | 5 | 5 | 0 | 0 | 0 |
-| Java integration tests (`mvn test`) | 27 | 27 | 0 | 0 | 0 |
+| Java tests (`mvn test`: integration and unit) | 35 | 35 | 0 | 0 | 0 |
 | Java demo (`mvn compile exec:java`) | 1 | 1 | 0 | 0 | 0 |
-| Items not covered | 6 | | | 6 | 0 |
+| Items not covered | 7 | | | 7 | 0 |
 
 No test failed in the final run, and nothing was blocked.
 
@@ -40,7 +40,7 @@ reconciliation checks (R1a to R11b, MODEL.md section 9.5). All passed, including
 |---|---|---|---|
 | Primary and foreign keys, check constraints, delete rules, deferred billing-contact key, tutors must have the TUTOR role | `test_01_keys_and_constraints.sql` | 19 | Passed |
 | Overlapping booking rejection, back-to-back slots, cancel frees the slot, reinstating and rescheduling into taken slots | `test_02_double_booking.sql` | 9 | Passed |
-| Valid rescheduling, cancel, reinstate, deliver; refused transitions; event history including subject, format and capacity changes; events cannot be inserted directly; the question-4 history | `test_03_session_lifecycle.sql` | 14 | Passed |
+| Valid rescheduling, cancel, reinstate, deliver; refused transitions; event history including subject, format and capacity changes; change reasons limited to 500 characters; events cannot be inserted directly; the question-4 history | `test_03_session_lifecycle.sql` | 15 | Passed |
 | Capacity, withdrawal, minimum one participant (at COMMIT), attendance rules, tutor-subject rule and the legacy exceptions | `test_04_participants_and_capacity.sql` | 12 | Passed |
 | Historical rate on a date, one valid rate per date, voiding, forged stamps and pre-voided entries refused | `test_05_rates.sql` | 12 | Passed |
 | Charges at the historical rate, reversals, backdated corrections, manager-only revocation, charges cannot be inserted directly, ledger integrity | `test_06_billing.sql` | 14 | Passed |
@@ -67,16 +67,18 @@ database):
 
 | Required area | Test | Checks | Result |
 |---|---|---|---|
-| Database connectivity | every test class | 27 | Passed |
+| Database connectivity | every integration test class | 28 | Passed |
 | Create, read, update, delete: students (delete deactivates) | `StudentDaoTest` | 10 | Passed |
-| Create, read, update, delete: sessions (update reschedules, delete cancels) | `SessionDaoTest` | 11 | Passed |
+| Create, read, update, delete: sessions (update reschedules, delete cancels); finding sessions that overlap a period | `SessionDaoTest` | 12 | Passed |
 | Parameterised queries: hostile input stored as plain text | `StudentDaoTest.sqlInInputIsStoredAsPlainText` | 1 | Passed |
 | Exception handling: double-booking, rule violations, unknown ids, missing actor | `SessionDaoTest`, `StudentDaoTest` | 9 | Passed |
 | Transactions: half-done work rolled back, on a fresh and on a reused connection | `TransactionsTest` | 2 | Passed |
 | Resource handling: every connection closed after success and failure | `TransactionsTest` | 1 | Passed |
 | Reused (pooled) connection: no actor left over, autocommit restored | `TransactionsTest` | 1 | Passed |
 | Reads run read-only: a write inside a read is refused | `TransactionsTest` | 1 | Passed |
-| Two simultaneous bookings of one slot on separate connections: the second waits, then is refused (`23P01`) | `ConcurrentBookingTest` | 1 | Passed |
+| Two simultaneous bookings of one slot on separate connections: the second waits on a lock, then is refused (`23P01`) | `ConcurrentBookingTest` | 1 | Passed |
+| Error translation: plain-language messages, batch errors unwrapped, error types (no database needed) | `SqlErrorsTest` | 5 | Passed |
+| A change reason over 500 characters is refused before reaching the database | `ChangeReasonTest` | 2 | Passed |
 
 The demo ran end to end. It created, read, renamed and deactivated a student. It booked,
 rescheduled and cancelled a session, and showed the database refusing an overlapping
@@ -99,6 +101,8 @@ purpose, the tests were run, and the code was restored:
 | Dropped the check that new rate entries start valid | `test_05` |
 | Dropped the TUTOR-role key on `tutor` | `test_01` |
 | Removed `SET TRANSACTION READ ONLY` from `Transactions.read` | `TransactionsTest` |
+| Made `SessionDao.findForTutor` match only sessions starting in the period | `SessionDaoTest` |
+| Removed the plain-language messages from `SqlErrors` | `SqlErrorsTest` (2 tests) |
 
 ## Defects found during testing, and fixed
 
@@ -115,6 +119,8 @@ purpose, the tests were run, and the code was restored:
 | A manager could be registered as a tutor (found in review) | `tutor(tutor_id, role)` references `staff_member(staff_id, role)`, with role fixed to `TUTOR` |
 | Changing a session's subject, format or capacity left no session event (found in review) | A `DETAILS_CHANGED` event records it |
 | `Transactions.read` could write to tables without an actor (found in review) | Reads run in a `READ ONLY` transaction |
+| `SessionDao.findForTutor` missed a session that started before the period but ran into it (found in review) | It now returns every session overlapping the period |
+| The concurrency test proved "the second booking waits" with a fixed half-second sleep (found in review) | It now waits until PostgreSQL reports the second connection blocked on a lock |
 
 ## Not tested
 
@@ -126,6 +132,7 @@ purpose, the tests were run, and the code was restored:
 | Database roles and privileges | Everything ran as the `postgres` superuser; separate application roles are a production step |
 | Concurrent bookings racing for the last place in a group | The capacity trigger locks the session row, but only the double-booking race was tested |
 | Running the business-question tests with a Windows-native `psql` | They read the query files with `cat`, so they are run inside the container |
+| The CI workflow on GitHub | It runs once the branch is pushed. Its database steps were run locally from a separate client container, as CI does, and its Java steps are the ones run above |
 
 ## Code review
 
@@ -135,6 +142,7 @@ purpose, the tests were run, and the code was restored:
 | Hardcoded credentials | None in code; Java reads `BP_DB_*` environment variables. The only password is the local Docker default `lab` in the README |
 | Resource handling | Every `Connection`, `PreparedStatement` and `ResultSet` is closed by try-with-resources; arrays are freed |
 | Dead code | Every Java method and SQL function is used |
-| Duplication | Connection, transaction and error handling live in one class (`Transactions`); the date range is repeated in each query file so each file runs on its own |
+| Duplication | Connection, transaction and error handling live in one class (`Transactions`); the centre's time zone is named once in SQL (three helper functions) and once in Java (`CentreTime`); seed names live in `SeedRecords`; each query file states its own period so it runs on its own |
+| Observability | Rollback and restore failures are logged as warnings (`java.util.logging`); common rule refusals reach users in plain language with the constraint name |
 | Unnecessary abstraction | No DAO interfaces (one implementation each); `DataSource` is the seam the tests use |
 | Missing constraints | Every business rule in MODEL.md has a database mechanism, including protection of history against forged inserts; the known gap (a student in two sessions at once) is documented in DESIGN.md |

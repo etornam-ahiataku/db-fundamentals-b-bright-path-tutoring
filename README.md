@@ -16,6 +16,7 @@ families.
 ## Repository layout
 
 ```
+.github/workflows/    CI: builds the database and runs every test on each push
 data/                 legacy CSV exports (the source records, unchanged)
 db/
   build.sql           builds the database from scratch: schema, legacy import, reconciliation
@@ -34,6 +35,9 @@ java/
 - **Docker**, to run PostgreSQL 17 (the commands below run `psql` inside the container,
   so no local PostgreSQL install is needed).
 - **Java 21 or later** and **Maven 3.9 or later**, for the data-access layer.
+- **An internet connection the first time**: Docker downloads the `postgres:17` image
+  (about 150 MB) and Maven downloads the PostgreSQL JDBC driver and JUnit. Later runs use
+  the local copies.
 
 All commands are run from the repository root unless stated otherwise.
 
@@ -124,7 +128,28 @@ students and sessions, including bookings the database refuses:
 mvn compile exec:java
 ```
 
-And run the integration tests (they need the built database):
+A successful run ends without errors and prints four sections like this (IDs and dates
+will differ):
+
+```
+== Students: create, read, update
+Created:                               Student[id=11, fullName=Kwame Osei, billingGuardianId=5, active=true]
+Renamed:                               Student[id=11, fullName=Kwame A. Osei, billingGuardianId=5, active=true]
+
+== Sessions: create, read, update, delete (cancel)
+Booked:                                session 63, SCHEDULED, Sun 13 Dec 2026 16:00 to 17:00, tutor 6, students [11]
+Refused, overlapping booking:          The tutor is already booked for an overlapping session (session_no_tutor_overlap)
+Refused, two students in a one-to-one: Session 65 is full (capacity 1)
+Rescheduled:                           session 63, SCHEDULED, Sun 13 Dec 2026 17:00 to 18:00, tutor 6, students [11]
+Cancelled:                             session 63, CANCELLED, Sun 13 Dec 2026 17:00 to 18:00, tutor 6, students [11]
+
+== Students: delete (deactivate)
+Deactivated:                           Student[id=11, fullName=Kwame A. Osei, billingGuardianId=5, active=false]
+```
+
+The two "Refused" lines are expected: they show the database enforcing its rules.
+
+And run the tests (the integration tests need the built database):
 
 ```
 mvn test
@@ -132,6 +157,12 @@ mvn test
 
 The demo and the Java tests add students and sessions in future dates. Rebuild the
 database (step 2) whenever you want the original data back.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs the same steps on every push and pull request: it starts
+PostgreSQL 17, builds the database (which fails if any reconciliation check fails), runs
+the queries and the database tests, then the Java tests and the demo.
 
 ## Data supplied
 
