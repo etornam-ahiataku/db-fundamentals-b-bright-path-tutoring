@@ -89,8 +89,10 @@ BEGIN
         '%must mirror%');
     PERFORM pg_temp.expect_error('a charge cannot use another student''s rate',
         format($q$ALTER TABLE charge DISABLE TRIGGER charge_written_by_database;
-                  INSERT INTO charge (session_id, student_id, rate_id, hourly_rate_ghs, duration_minutes, amount_ghs)
-                  SELECT c.session_id, c.student_id, r.rate_id, c.hourly_rate_ghs, c.duration_minutes, c.amount_ghs
+                  INSERT INTO charge (session_id, student_id, rate_id, hourly_rate_ghs, duration_minutes, amount_ghs,
+                                      billed_guardian_id, session_starts_at, subject_id, tutor_id)
+                  SELECT c.session_id, c.student_id, r.rate_id, c.hourly_rate_ghs, c.duration_minutes, c.amount_ghs,
+                         c.billed_guardian_id, c.session_starts_at, c.subject_id, c.tutor_id
                   FROM charge c, student_rate r
                   WHERE c.session_id = %s AND r.student_id <> c.student_id LIMIT 1$q$, pg_temp.legacy_session('1')),
         '%charge_rate_fk%');

@@ -156,6 +156,12 @@ CREATE TABLE charge (
     hourly_rate_ghs    numeric(8,2)  NOT NULL,
     duration_minutes   integer       NOT NULL CHECK (duration_minutes > 0),
     amount_ghs         numeric(10,2) NOT NULL,
+    -- What was billed, as it stood when the charge was made, so later changes to the
+    -- session or to the student's billing contact never rewrite an old statement line.
+    billed_guardian_id bigint        NOT NULL REFERENCES guardian (guardian_id) ON DELETE RESTRICT,
+    session_starts_at  timestamptz   NOT NULL,
+    subject_id         bigint        NOT NULL REFERENCES subject (subject_id) ON DELETE RESTRICT,
+    tutor_id           bigint        NOT NULL REFERENCES tutor (tutor_id) ON DELETE RESTRICT,
     reverses_charge_id bigint        UNIQUE REFERENCES charge (charge_id) ON DELETE RESTRICT,
     recorded_by        bigint        NOT NULL REFERENCES staff_member (staff_id) ON DELETE RESTRICT,
     recorded_at        timestamptz   NOT NULL,
@@ -168,7 +174,7 @@ CREATE TABLE charge (
         (reverses_charge_id IS NULL AND amount_ghs >= 0)
         OR (reverses_charge_id IS NOT NULL AND amount_ghs <= 0))
 );
-COMMENT ON TABLE charge IS 'Append-only billing ledger. A charge is added when a participant is marked ATTENDED; a correction adds a reversal line.';
+COMMENT ON TABLE charge IS 'Append-only billing ledger. A charge is added when a participant is marked ATTENDED; a correction adds a reversal line. Each line keeps who was billed and the session''s date, subject and tutor as they were at billing time.';
 
 -- Notes --------------------------------------------------------------------------------
 
@@ -274,3 +280,6 @@ CREATE INDEX tutor_subject_subject_idx      ON tutor_subject (subject_id);
 CREATE INDEX session_event_tutor_idx        ON session_event (tutor_id);
 CREATE INDEX session_event_subject_idx      ON session_event (subject_id);
 CREATE INDEX charge_rate_idx                ON charge (rate_id);
+CREATE INDEX charge_billed_guardian_idx     ON charge (billed_guardian_id);
+CREATE INDEX charge_subject_idx             ON charge (subject_id);
+CREATE INDEX charge_tutor_idx               ON charge (tutor_id);
