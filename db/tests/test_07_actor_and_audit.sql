@@ -29,7 +29,7 @@ BEGIN
     SELECT * INTO v_entry FROM audit_log ORDER BY audit_id DESC LIMIT 1;
     PERFORM pg_temp.ok('an update is audited with the actor, the time, and old and new values',
         v_entry.table_name = 'guardian' AND v_entry.action = 'UPDATE'
-        AND v_entry.changed_by = pg_temp.staff('Centre manager') AND v_entry.changed_at = now()
+        AND v_entry.changed_by = pg_temp.staff('Centre manager') AND v_entry.changed_at BETWEEN now() AND clock_timestamp()
         AND v_entry.old_row ->> 'phone' = '0209990003' AND v_entry.new_row ->> 'phone' = '0200000000'
         AND v_entry.row_key = jsonb_build_object('guardian_id', (v_entry.new_row -> 'guardian_id')));
 

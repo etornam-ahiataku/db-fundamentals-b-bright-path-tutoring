@@ -190,7 +190,7 @@ CREATE TABLE audit_log (
     old_row    jsonb,
     new_row    jsonb,
     changed_by bigint      NOT NULL REFERENCES staff_member (staff_id) ON DELETE RESTRICT,
-    changed_at timestamptz NOT NULL DEFAULT now()
+    changed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 COMMENT ON TABLE audit_log IS 'Technical history of every row changed in place. No foreign key to the audited row, so the log outlives it.';
 

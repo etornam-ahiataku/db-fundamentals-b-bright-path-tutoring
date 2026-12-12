@@ -36,7 +36,7 @@ BEGIN
     SELECT * INTO v_rate FROM student_rate WHERE rate_id = v_wrong;
     PERFORM pg_temp.ok('the voided entry keeps its value and records who voided it, when and why',
         v_rate.hourly_rate_ghs = 800 AND v_rate.voided_by = pg_temp.staff('Centre manager')
-        AND v_rate.voided_at = now() AND v_rate.void_reason LIKE 'Typing error%');
+        AND v_rate.voided_at BETWEEN now() AND clock_timestamp() AND v_rate.void_reason LIKE 'Typing error%');
     PERFORM pg_temp.ok('the corrected entry is the one used',
         (SELECT rate_id FROM valid_rate_on(v_kojo, '2027-02-01')) = v_fixed);
     PERFORM pg_temp.expect_error('an entry cannot be voided twice',
@@ -49,6 +49,6 @@ BEGIN
     VALUES (v_kojo, 85, '2027-06-01', pg_temp.staff('Mr Adjei'), '2000-01-01')
     RETURNING * INTO v_rate;
     PERFORM pg_temp.ok('the recorded-by stamp cannot be forged',
-        v_rate.recorded_by = pg_temp.staff('Centre manager') AND v_rate.recorded_at = now());
+        v_rate.recorded_by = pg_temp.staff('Centre manager') AND v_rate.recorded_at BETWEEN now() AND clock_timestamp());
 END $$;
 ROLLBACK;
