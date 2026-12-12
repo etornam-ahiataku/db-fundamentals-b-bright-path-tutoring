@@ -1,0 +1,42 @@
+session_id,student_name,guardian_name,guardian_phone,guardian_email,tutor,subject,scheduled_for,duration_min,status,rescheduled_from,hourly_rate_ghs,progress_notes
+1,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Mr Adjei,Science,2025-02-03 16:00,60,COMPLETED,,80,
+2,Esi Quaye,Mrs Quaye,0244880007,quaye.g@example.com,Mr Tetteh,English,2025-02-04 15:00,60,COMPLETED,,60,Fractions now solid; start decimals next week.
+3,Kojo Mensah,Mr Mensah,0201110002,mensah.g@example.com,Mr Adjei,Science,2025-02-04 16:00,60,COMPLETED,,70,
+4,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Mr Tetteh,English,2025-02-04 17:00,60,COMPLETED,,80,Fractions now solid; start decimals next week.
+5,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Ms Bonsu,Science,2025-02-05 15:00,60,COMPLETED,,80,Struggled with essay structure.
+6,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Ms Bonsu,English,2025-02-05 16:00,60,COMPLETED,,60,Struggled with essay structure.
+7,Maimuna Iddrisu,Mrs Iddrisu,0246660005,iddrisu.g@example.com,Ms Bonsu,French,2025-02-05 17:00,60,COMPLETED,,60,Struggled with essay structure.
+8,Esi Quaye,Mrs Quaye,0244880007,quaye.g@example.com,Mr Adjei,English,2025-02-06 16:00,60,COMPLETED,,60,Struggled with essay structure.
+9,Kojo Mensah,Mr Mensah,0201110002,mensah.g@example.com,Ms Bonsu,French,2025-02-06 17:00,60,COMPLETED,,70,Needs more practice reading aloud.
+10,Adwoa Frimpong,Mrs Frimpong,0244555001,frimpong.g@example.com,Mr Adjei,Science,2025-02-07 16:00,60,COMPLETED,,80,
+11,Esi Quaye,Mrs Quaye,0244880007,quaye.g@example.com,Mr Adjei,Maths,2025-02-07 17:00,60,COMPLETED,,60,
+12,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Tetteh,English,2025-02-10 15:00,60,COMPLETED,,60,Needs more practice reading aloud.
+13,Fiifi Tetteh,Mr Tetteh,0559990004,tetteh.g@example.com,Mr Tetteh,French,2025-02-11 15:00,60,COMPLETED,,60,Needs more practice reading aloud.
+14,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Tetteh,English,2025-02-11 16:00,60,COMPLETED,,60,Struggled with essay structure.
+15,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Mr Tetteh,French,2025-02-11 17:00,60,CANCELLED,,80,
+16,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Mr Tetteh,French,2025-02-12 15:00,60,COMPLETED,,80,"Excellent progress, ahead of the class."
+17,Adwoa Frimpong,Mrs Frimpong,0244555001,frimpong.g@example.com,Ms Bonsu,Science,2025-02-12 16:00,60,COMPLETED,,80,Fractions now solid; start decimals next week.
+18,Fiifi Tetteh,Mr Tetteh,0559990004,tetteh.g@example.com,Mr Tetteh,Science,2025-02-12 17:00,60,COMPLETED,,60,Fractions now solid; start decimals next week.
+19,Esi Quaye,Mrs Quaye,0244880007,quaye.g@example.com,Mr Adjei,French,2025-02-14 15:00,60,COMPLETED,,60,Struggled with essay structure.
+20,Maimuna Iddrisu,Mrs Iddrisu,0246660005,iddrisu.g@example.com,Mr Tetteh,Science,2025-02-17 16:00,60,COMPLETED,,60,Needs more practice reading aloud.
+21,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Ms Bonsu,English,2025-02-18 17:00,60,COMPLETED,,80,
+22,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Tetteh,English,2025-02-19 15:00,60,COMPLETED,,60,
+23,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Adjei,French,2025-02-19 17:00,60,NO_SHOW,,60,
+24,Kojo Mensah,Mr Mensah,0201110002,mensah.g@example.com,Mr Adjei,Maths,2025-02-20 15:00,60,COMPLETED,,70,"Excellent progress, ahead of the class."
+25,Kojo Mensah,Mr Mensah,0201110002,mensah.g@example.com,Ms Bonsu,Science,2025-02-20 16:00,60,NO_SHOW,,70,
+26,Fiifi Tetteh,Mr Tetteh,0559990004,tetteh.g@example.com,Mr Adjei,English,2025-02-21 16:00,60,COMPLETED,,60,
+27,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Adjei,Science,2025-02-24 15:00,60,COMPLETED,,60,"Excellent progress, ahead of the class."
+28,Adwoa Frimpong,Mrs Frimpong,0244555001,frimpong.g@example.com,Mr Adjei,English,2025-02-24 17:00,60,COMPLETED,,80,Struggled with essay structure.
+29,Kojo Mensah,Mr Mensah,0201110002,mensah.g@example.com,Mr Adjei,English,2025-02-25 16:00,60,COMPLETED,,70,Needs more practice reading aloud.
+30,Maimuna Iddrisu,Mrs Iddrisu,0246660005,iddrisu.g@example.com,Mr Tetteh,Maths,2025-02-26 16:00,60,COMPLETED,,60,
+31,Kojo Mensah,Mr Mensah,0201110002,mensah.g@example.com,Mr Tetteh,Maths,2025-02-27 15:00,60,COMPLETED,,70,
+32,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Adjei,French,2025-02-27 17:00,60,COMPLETED,,60,"Excellent progress, ahead of the class."
+33,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Ms Bonsu,English,2025-02-04 14:00,60,NO_SHOW,,80,
+34,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Ms Bonsu,English,2025-02-11 14:00,60,CANCELLED,,80,
+35,Selorm Agbeko,Mr Agbeko,0277770006,agbeko.g@example.com,Ms Bonsu,English,2025-02-18 14:00,60,NO_SHOW,,80,
+36,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Tetteh,Science,2025-02-12 18:00,60,RESCHEDULED,,60,
+37,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Tetteh,Science,2025-02-13 18:00,60,RESCHEDULED,2025-02-12 18:00,60,
+38,Abena Osei,Mrs Osei,0209990003,osei.g@example.com,Mr Tetteh,Science,2025-02-19 18:00,60,COMPLETED,2025-02-13 18:00,60,
+39,Adwoa Frimpong,Mrs Frimpong,0244555001,frimpong.g@example.com,Mr Adjei,Maths,2025-02-25 13:00,60,COMPLETED,,80,
+40,Kojo Mensah,Mr Mensah,0201110002,mensah.g@example.com,Mr Adjei,Maths,2025-02-25 13:00,60,COMPLETED,,70,Struggled with essay structure.
+41,Fiifi Tetteh,Mr Tetteh,0559990004,TETTEH.G@example.com,Ms Bonsu,French,2025-02-26 14:00,60,COMPLETED,,60,
