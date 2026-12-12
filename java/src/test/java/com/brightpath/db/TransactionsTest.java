@@ -1,0 +1,97 @@
+package com.brightpath.db;
+
+import com.brightpath.TestDatabase;
+import com.brightpath.dao.StudentDao;
+import com.brightpath.model.Relationship;
+import org.junit.jupiter.api.Test;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class TransactionsTest {
+
+    private final Transactions transactions = new Transactions(TestDatabase.dataSource());
+    private final long manager = TestDatabase.staffId("Centre manager");
+    private final long oseiFamily = TestDatabase.billingGuardianOf("Abena Osei");
+
+    @Test
+    void workThatFailsHalfwayIsRolledBack() {
+        String email = "half.done." + UUID.randomUUID() + "@example.com";
+
+        assertThrows(IllegalStateException.class, () -> transactions.write(manager, insertGuardianThenFail(email)));
+
+        assertEquals(0, TestDatabase.countGuardiansWithEmail(email));
+    }
+
+    @Test
+    void workThatFailsHalfwayOnAReusedConnectionIsRolledBack() throws Exception {
+        String email = "half.done.pooled." + UUID.randomUUID() + "@example.com";
+        try (Connection physical = TestDatabase.dataSource().getConnection()) {
+            Transactions pooled = new Transactions(TestDatabase.singleReusedConnection(physical));
+
+            assertThrows(IllegalStateException.class, () -> pooled.write(manager, insertGuardianThenFail(email)));
+            // The next user of the same connection commits its own work.
+            new StudentDao(pooled).create(manager, "Next User " + UUID.randomUUID(), oseiFamily, Relationship.PARENT);
+        }
+
+        assertEquals(0, TestDatabase.countGuardiansWithEmail(email),
+                "the failed insert was rolled back, not committed by the connection's next user");
+    }
+
+    /** Inserts a guardian (a row with no deferred checks, so it would commit cleanly), then fails. */
+    private static SqlWork<Void> insertGuardianThenFail(String email) {
+        return connection -> {
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO guardian (full_name, phone, email) VALUES ('Half Done', '0240000009', ?)")) {
+                insert.setString(1, email);
+                insert.executeUpdate();
+            }
+            throw new IllegalStateException("simulated failure after the insert");
+        };
+    }
+
+    @Test
+    void connectionsAreClosedAfterSuccessAndFailure() throws InterruptedException {
+        StudentDao students = new StudentDao(transactions);
+        students.findAll();
+        students.create(manager, "Closed " + UUID.randomUUID(), oseiFamily, Relationship.PARENT);
+        assertThrows(EntityNotFoundException.class, () -> students.deactivate(manager, -1));
+        assertThrows(RuleViolationException.class,
+                () -> students.create(999_999, "Refused " + UUID.randomUUID(), oseiFamily, Relationship.PARENT));
+
+        long open = TestDatabase.openApplicationConnections();
+        for (int attempt = 0; open > 0 && attempt < 20; attempt++) {
+            Thread.sleep(100);  // a closed connection's server process may take a moment to exit
+            open = TestDatabase.openApplicationConnections();
+        }
+        assertEquals(0, open, "every connection was closed");
+    }
+
+    @Test
+    void aReusedConnectionCarriesNoActorAndAutoCommitIsRestored() throws Exception {
+        try (Connection physical = TestDatabase.dataSource().getConnection()) {
+            Transactions pooled = new Transactions(TestDatabase.singleReusedConnection(physical));
+            StudentDao students = new StudentDao(pooled);
+
+            students.create(manager, "Pooled " + UUID.randomUUID(), oseiFamily, Relationship.PARENT);
+            assertThrows(EntityNotFoundException.class, () -> students.deactivate(manager, -1));
+
+            assertTrue(physical.getAutoCommit(), "autocommit is restored after commit and rollback");
+            String actor = pooled.read(connection -> {
+                try (PreparedStatement select = connection.prepareStatement(
+                        "SELECT coalesce(current_setting('app.actor_id', true), '')");
+                     ResultSet row = select.executeQuery()) {
+                    row.next();
+                    return row.getString(1);
+                }
+            });
+            assertEquals("", actor, "the actor did not survive the earlier transactions");
+        }
+    }
+}
