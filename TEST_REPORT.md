@@ -12,9 +12,9 @@ Windows 11.
 | Area | Checks | Passed | Failed | Not tested | Blocked |
 |---|---|---|---|---|---|
 | Build and legacy-import reconciliation (`db/build.sql`) | 27 | 27 | 0 | 0 | 0 |
-| Database tests (`db/tests/run_tests.sql`) | 104 | 104 | 0 | 0 | 0 |
+| Database tests (`db/tests/run_tests.sql`) | 111 | 111 | 0 | 0 | 0 |
 | Business-question answers checked against the CSV evidence | 5 | 5 | 0 | 0 | 0 |
-| Java integration tests (`mvn test`) | 26 | 26 | 0 | 0 | 0 |
+| Java integration tests (`mvn test`) | 27 | 27 | 0 | 0 | 0 |
 | Java demo (`mvn compile exec:java`) | 1 | 1 | 0 | 0 | 0 |
 | Items not covered | 6 | | | 6 | 0 |
 
@@ -38,13 +38,13 @@ reconciliation checks (R1a to R11b, MODEL.md section 9.5). All passed, including
 
 | Required area | File | Checks | Result |
 |---|---|---|---|
-| Primary and foreign keys, check constraints, delete rules, deferred billing-contact key | `test_01_keys_and_constraints.sql` | 17 | Passed |
+| Primary and foreign keys, check constraints, delete rules, deferred billing-contact key, tutors must have the TUTOR role | `test_01_keys_and_constraints.sql` | 19 | Passed |
 | Overlapping booking rejection, back-to-back slots, cancel frees the slot, reinstating and rescheduling into taken slots | `test_02_double_booking.sql` | 9 | Passed |
-| Valid rescheduling, cancel, reinstate, deliver; refused transitions; event history; the question-4 history | `test_03_session_lifecycle.sql` | 12 | Passed |
+| Valid rescheduling, cancel, reinstate, deliver; refused transitions; event history including subject, format and capacity changes; events cannot be inserted directly; the question-4 history | `test_03_session_lifecycle.sql` | 14 | Passed |
 | Capacity, withdrawal, minimum one participant (at COMMIT), attendance rules, tutor-subject rule and the legacy exceptions | `test_04_participants_and_capacity.sql` | 12 | Passed |
-| Historical rate on a date, one valid rate per date, voiding, forged stamps refused | `test_05_rates.sql` | 11 | Passed |
-| Charges at the historical rate, reversals, backdated corrections, manager-only revocation, ledger integrity | `test_06_billing.sql` | 13 | Passed |
-| Audit history, actor required, rollback leaves no audit entry, actor cleared at COMMIT and ROLLBACK | `test_07_actor_and_audit.sql` | 9 | Passed |
+| Historical rate on a date, one valid rate per date, voiding, forged stamps and pre-voided entries refused | `test_05_rates.sql` | 12 | Passed |
+| Charges at the historical rate, reversals, backdated corrections, manager-only revocation, charges cannot be inserted directly, ledger integrity | `test_06_billing.sql` | 14 | Passed |
+| Audit history, actor required, rollback leaves no audit entry, audit entries cannot be inserted directly, actor cleared at COMMIT and ROLLBACK | `test_07_actor_and_audit.sql` | 10 | Passed |
 | Progress notes amended without losing the original | `test_08_notes.sql` | 5 | Passed |
 | Group sessions: per-student charges and notes, all-absent group | `test_09_group_sessions.sql` | 3 | Passed |
 | The five business queries, run from their own files | `test_10_business_questions.sql` | 8 | Passed |
@@ -67,7 +67,7 @@ database):
 
 | Required area | Test | Checks | Result |
 |---|---|---|---|
-| Database connectivity | every test class | 26 | Passed |
+| Database connectivity | every test class | 27 | Passed |
 | Create, read, update, delete: students (delete deactivates) | `StudentDaoTest` | 10 | Passed |
 | Create, read, update, delete: sessions (update reschedules, delete cancels) | `SessionDaoTest` | 11 | Passed |
 | Parameterised queries: hostile input stored as plain text | `StudentDaoTest.sqlInInputIsStoredAsPlainText` | 1 | Passed |
@@ -75,6 +75,7 @@ database):
 | Transactions: half-done work rolled back, on a fresh and on a reused connection | `TransactionsTest` | 2 | Passed |
 | Resource handling: every connection closed after success and failure | `TransactionsTest` | 1 | Passed |
 | Reused (pooled) connection: no actor left over, autocommit restored | `TransactionsTest` | 1 | Passed |
+| Reads run read-only: a write inside a read is refused | `TransactionsTest` | 1 | Passed |
 | Two simultaneous bookings of one slot on separate connections: the second waits, then is refused (`23P01`) | `ConcurrentBookingTest` | 1 | Passed |
 
 The demo ran end to end. It created, read, renamed and deactivated a student. It booked,
@@ -94,6 +95,10 @@ purpose, the tests were run, and the code was restored:
 | Turned question 1's LEFT JOIN into an inner join | `test_10` (both Q1 checks) |
 | Stopped `Transactions` restoring autocommit | `TransactionsTest` |
 | Stopped `Transactions` rolling back | `TransactionsTest` (both rollback tests) |
+| Dropped the direct-insert guard on `charge` | `test_06` |
+| Dropped the check that new rate entries start valid | `test_05` |
+| Dropped the TUTOR-role key on `tutor` | `test_01` |
+| Removed `SET TRANSACTION READ ONLY` from `Transactions.read` | `TransactionsTest` |
 
 ## Defects found during testing, and fixed
 
@@ -105,6 +110,11 @@ purpose, the tests were run, and the code was restored:
 | A failed batch insert hid the database's message inside the driver's batch error | Batch errors are unwrapped to the database's own message |
 | The first rollback test could not detect a missing rollback, because its half-done row would also have failed a deferred check | The test now uses a row with no deferred checks |
 | A family-statement test depended on the database's locale sort order | The test sorts with `COLLATE "C"` |
+| Events, charges and audit entries could be forged with a direct INSERT (found in review) | Only the database's own triggers may insert them (`pg_trigger_depth()`) |
+| A rate entry could be inserted already voided, in another staff member's name (found in review) | New rate entries must start valid |
+| A manager could be registered as a tutor (found in review) | `tutor(tutor_id, role)` references `staff_member(staff_id, role)`, with role fixed to `TUTOR` |
+| Changing a session's subject, format or capacity left no session event (found in review) | A `DETAILS_CHANGED` event records it |
+| `Transactions.read` could write to tables without an actor (found in review) | Reads run in a `READ ONLY` transaction |
 
 ## Not tested
 
@@ -127,4 +137,4 @@ purpose, the tests were run, and the code was restored:
 | Dead code | Every Java method and SQL function is used |
 | Duplication | Connection, transaction and error handling live in one class (`Transactions`); the date range is repeated in each query file so each file runs on its own |
 | Unnecessary abstraction | No DAO interfaces (one implementation each); `DataSource` is the seam the tests use |
-| Missing constraints | Every business rule in MODEL.md has a database mechanism; the known gap (a student in two sessions at once) is documented in DESIGN.md |
+| Missing constraints | Every business rule in MODEL.md has a database mechanism, including protection of history against forged inserts; the known gap (a student in two sessions at once) is documented in DESIGN.md |

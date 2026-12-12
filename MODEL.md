@@ -65,7 +65,7 @@ so its link to that row is described in section 7 rather than drawn.
 | Entity | Business meaning |
 |---|---|
 | **Staff member** | Anyone who changes data at the centre: the manager, administrators, tutors, and one **system account** ("Data migration") used only for importing the legacy files. It exists so every change can name a person. |
-| **Tutor** | A staff member who teaches. Modelled as a *subtype* of staff member: a tutor *is* a staff member, so records can name a tutor like any other staff member. |
+| **Tutor** | A staff member with the `TUTOR` role who teaches. Modelled as a *subtype* of staff member: a tutor *is* a staff member, so records can name a tutor like any other staff member. |
 | **Subject** | Something taught: Maths, Science, English, French. |
 | **Tutor–subject** | The subjects a tutor is officially listed for (from `tutors.csv`). |
 | **Guardian** | An adult connected to a student: a parent, legal guardian or other authorised contact. Holds name, phone and email. |
@@ -95,6 +95,7 @@ erDiagram
     }
     TUTOR {
         bigint tutor_id PK, FK "same value as staff_id"
+        text role FK "always TUTOR"
     }
     SUBJECT {
         bigint subject_id PK
@@ -146,10 +147,13 @@ erDiagram
     SESSION_EVENT {
         bigint event_id PK
         bigint session_id FK
-        text event_type "BOOKED, RESCHEDULED, CANCELLED, REINSTATED, DELIVERED, DELIVERY_REVOKED"
-        bigint tutor_id FK "slot after the event"
-        timestamptz starts_at "slot after the event"
-        timestamptz ends_at "slot after the event"
+        text event_type "BOOKED, RESCHEDULED, DETAILS_CHANGED, CANCELLED, REINSTATED, DELIVERED, DELIVERY_REVOKED"
+        bigint tutor_id FK "session after the event"
+        bigint subject_id FK "session after the event"
+        text session_format "session after the event"
+        smallint capacity "session after the event"
+        timestamptz starts_at "session after the event"
+        timestamptz ends_at "session after the event"
         text initiated_by "STUDENT, GUARDIAN, TUTOR, CENTRE or empty"
         text reason
         bigint recorded_by FK
@@ -282,7 +286,7 @@ default `ON UPDATE NO ACTION`.
 
 | # | Foreign key (child → parent) | On delete | Deferred? | Note |
 |---|---|---|---|---|
-| F1 | `tutor.tutor_id` → `staff_member.staff_id` | RESTRICT | No | Subtype key |
+| F1 | `tutor(tutor_id, role)` → `staff_member(staff_id, role)` | RESTRICT | No | Subtype key; `tutor.role` is always `TUTOR`, so only TUTOR staff can be tutors, and a tutor's role cannot be changed |
 | F2 | `tutor_subject.tutor_id` → `tutor` | RESTRICT | No | |
 | F3 | `tutor_subject.subject_id` → `subject` | RESTRICT | No | |
 | F4 | `student_guardian.student_id` → `student` | RESTRICT | No | |
@@ -382,6 +386,7 @@ Allowed status changes:
 |---|---|---|
 | *(new)* | `SCHEDULED` | `BOOKED` |
 | `SCHEDULED` | `SCHEDULED` with a new time or tutor | `RESCHEDULED` |
+| any | the same status, with only a new subject, format or capacity | `DETAILS_CHANGED` |
 | `SCHEDULED` | `CANCELLED` | `CANCELLED` |
 | `CANCELLED` | `SCHEDULED` (same or new slot) | `REINSTATED` |
 | `SCHEDULED` | `DELIVERED` | `DELIVERED` |
@@ -389,8 +394,8 @@ Allowed status changes:
 | `DELIVERED` | anything else | **Rejected**: a delivered session cannot be moved or cancelled directly. Its delivery must be revoked first. |
 
 - Every change writes one row to **`session_event`**, *by a database trigger*, so the
-  application cannot forget. Each event stores the slot **after** the change (tutor,
-  start, end), who asked for it (`initiated_by`: student, guardian, tutor or centre),
+  application cannot forget, and nobody can insert events directly. Each event stores the
+  session **after** the change (tutor, subject, format, capacity, start, end), who asked for it (`initiated_by`: student, guardian, tutor or centre),
   the reason, the staff member who recorded it and when.
 - A session can be rescheduled, cancelled and reinstated any number of times; each step
   is one more event. Its full history is simply its events in order. The slot it moved
@@ -490,6 +495,9 @@ events are typed and easy to query, while the audit log is complete but generic.
 | Amount = rate × minutes ÷ 60 | Check constraint on `charge` | Every insert |
 | One valid rate per student per date | Partial unique index on non-voided entries | Every insert and void |
 | Append-only records | One shared trigger that rejects `UPDATE` and `DELETE` (for rates, only the one-time void stamp is allowed) | Always |
+| Events, charges and audit entries come only from the database's own triggers | A trigger that refuses any insert not made by another trigger (`pg_trigger_depth()`) | Every insert |
+| A new rate entry starts valid (voiding is a separate, stamped step) | Trigger on `student_rate` | Every insert |
+| Only TUTOR staff can be tutors | Composite foreign key F1 | Every insert, and every change of a staff role |
 | Unique guardian email, regardless of letter case | Email stored lower-case (checked) plus a unique constraint | Every insert and update |
 | Phone format | Check: Ghanaian 10-digit local number | Every insert and update |
 
