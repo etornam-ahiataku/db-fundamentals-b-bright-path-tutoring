@@ -1,40 +1,140 @@
-# Bright Path Tutoring Centre: Data and Business Questions
+# Bright Path Tutoring Centre: Database
 
-Starter materials for the **Database Fundamentals** applied lab. Read the lab brief
-alongside these files; it explains the business and how your work is assessed.
-There is no starter code: you design and build the database from the brief.
+A PostgreSQL database and a Java (JDBC) data-access layer for a tutoring centre that
+arranges one-to-one and group sessions. The database answers the centre's business
+questions, makes a double-booked tutor impossible, keeps the full history of every session
+and rate change with who made each change, and produces monthly billing statements for
+families.
 
-## What you are given
+| Document | What it covers |
+|---|---|
+| [MODEL.md](MODEL.md) | Conceptual and logical ERDs, entities, every foreign key, the legacy import and the ambiguity log |
+| [DESIGN.md](DESIGN.md) | Design rationale: modelling and 3NF decisions, rules, history, group sessions, progress notes, JDBC design, the improvement |
+| [TEST_REPORT.md](TEST_REPORT.md) | What was tested, results, and what was not tested |
+| [BUSINESS_QUESTIONS.md](BUSINESS_QUESTIONS.md) | The questions and the rule the database must enforce |
 
-- `data/sessions.csv`, `data/rate_changes.csv`, `data/tutors.csv`: today's records.
-- `BUSINESS_QUESTIONS.md`: the questions your database and SQL must answer, and the
-  rule it must enforce. Your schema and queries are checked against it.
+## Repository layout
 
-The files are exports from how the business keeps its records today. They are messy
-on purpose. Read them before you design anything: they show what goes wrong when the
-data lives this way.
-
-## Setting up PostgreSQL
-
-The lab uses **PostgreSQL**. The quickest setup is Docker:
-
-```bash
-docker run --name labdb -e POSTGRES_PASSWORD=lab -p 5432:5432 -d postgres:17
+```
+data/                 legacy CSV exports (the source records, unchanged)
+db/
+  build.sql           builds the database from scratch: schema, legacy import, reconciliation
+  schema/             tables, keys, constraints, triggers and views
+  seed/               loads the CSVs into the legacy schema, imports and reconciles them
+  queries/            one file per business question, run_all.sql, family statement examples
+  tests/              database tests (plain SQL), run_tests.sql runs them all
+java/
+  pom.xml             Maven build
+  src/main/java/...   data-access layer (config, db, model, dao) and the demo
+  src/test/java/...   integration tests against the database
 ```
 
-Then connect with any client (psql, IntelliJ's database tool, DBeaver) to
-`localhost:5432`, user `postgres`, password `lab`. Load the CSV files with your
-client's import tool or with `\copy` in psql.
+## Prerequisites
 
-## What you hand in
+- **Docker**, to run PostgreSQL 17 (the commands below run `psql` inside the container,
+  so no local PostgreSQL install is needed).
+- **Java 21 or later** and **Maven 3.9 or later**, for the data-access layer.
 
-See the lab brief for the full list. In short:
+All commands are run from the repository root unless stated otherwise.
 
-1. **MODEL.md**, committed before you write any schema: your draft ERD and your
-   ambiguity log. Your reviewer reads it, and when it was committed, in the live review.
-2. Your schema (DDL) and seed-data scripts. Your constraints must make a double-booked tutor impossible.
-3. Your SQL answers to every question in `BUSINESS_QUESTIONS.md`, each with a one-line note.
-4. A Java data-access layer over JDBC for two of your entities, with full create, read,
-   update and delete and a small runnable demo. Every query must use parameters: never
-   build SQL by pasting values into a string.
-5. Your design rationale and one improvement beyond the brief.
+## 1. Start PostgreSQL
+
+Start the `postgres:17` container with this repository mounted read-only at `/workspace`,
+so `psql` inside it can read the scripts and CSV files. The password `lab` is a local
+development default.
+
+PowerShell:
+
+```powershell
+docker run --name labdb -e POSTGRES_PASSWORD=lab -p 5432:5432 -v "${PWD}:/workspace:ro" -d postgres:17
+```
+
+bash, zsh (Git Bash on Windows: prefix the command with `MSYS_NO_PATHCONV=1`):
+
+```bash
+docker run --name labdb -e POSTGRES_PASSWORD=lab -p 5432:5432 -v "$PWD:/workspace:ro" -d postgres:17
+```
+
+If a `labdb` container already exists without the mount, remove it first with
+`docker rm -f labdb`.
+
+## 2. Build the database and import the data
+
+```
+docker exec -w /workspace labdb psql -U postgres -d postgres -f db/build.sql
+```
+
+This drops and recreates the `bright_path` database, creates the schema, loads the three
+CSV files unchanged into the `legacy` schema, imports them through the same rules as live
+use, and prints 27 reconciliation checks. The build fails if any check fails. Run it again
+at any time for a clean database.
+
+How problem records are handled (full detail in MODEL.md sections 9 and 10):
+
+- **Double-booking**: legacy row 40 overlaps row 39 for Mr Adjei, so the database refuses
+  it; it is quarantined, not imported, and recorded in `legacy.import_issue`.
+- **Rescheduled rows** 36 and 37 become the history of the session from row 38.
+- **Rates**: the CSV's rate column shows today's rate, so the rate history is rebuilt
+  from `rate_changes.csv`.
+- **Other problems** (subjects a tutor is not listed for, notes that do not match the
+  subject, an upper-case email) are kept as recorded and listed in `legacy.import_issue`.
+
+## 3. Run the business-question queries
+
+```
+docker exec -w /workspace labdb psql -U postgres -d bright_path -f db/queries/run_all.sql
+```
+
+Each question has its own file in `db/queries/` with a one-line note at the top, so the
+files can also be opened and run in any SQL client connected to `bright_path`. The
+improvement, monthly family statements, has example queries in
+`db/queries/family_statement.sql`.
+
+## 4. Run the database tests
+
+```
+docker exec -w /workspace labdb psql -U postgres -d bright_path -f db/tests/run_tests.sql
+```
+
+The tests roll back everything they do, and stop at the first failure with a message
+starting `FAIL`. The business-question tests read the query files with `cat`, so run them
+from the container as shown (or any Unix shell with `psql`).
+
+## 5. Java data-access layer
+
+The database connection comes from three environment variables; there are no credentials
+in the code.
+
+PowerShell:
+
+```powershell
+$env:BP_DB_URL = "jdbc:postgresql://localhost:5432/bright_path"; $env:BP_DB_USER = "postgres"; $env:BP_DB_PASSWORD = "lab"
+```
+
+bash, zsh:
+
+```bash
+export BP_DB_URL=jdbc:postgresql://localhost:5432/bright_path BP_DB_USER=postgres BP_DB_PASSWORD=lab
+```
+
+Then, from the `java` folder, run the demo, which creates, reads, updates and deletes
+students and sessions, including bookings the database refuses:
+
+```
+mvn compile exec:java
+```
+
+And run the integration tests (they need the built database):
+
+```
+mvn test
+```
+
+The demo and the Java tests add students and sessions in future dates. Rebuild the
+database (step 2) whenever you want the original data back.
+
+## Data supplied
+
+`data/sessions.csv`, `data/rate_changes.csv` and `data/tutors.csv` are exports of how the
+centre kept its records before this database. They are kept unchanged as evidence; the
+`legacy` schema holds an exact copy, and every import decision is traceable to a row.

@@ -188,9 +188,10 @@ SQL for one entity; mapping rows). DAOs depend on the `DataSource` abstraction, 
 tests swap for a reused connection to simulate a pool. There are no DAO interfaces: with
 one implementation each, they would add files without adding a seam the code needs.
 
-**Tested against the real database** (25 tests): CRUD for both entities, hostile input
+**Tested against the real database** (26 tests): CRUD for both entities, hostile input
 stored as plain text, refused double-bookings, rule violations, rollback of half-done work,
-closed connections, and a reused connection that keeps no actor and gets autocommit back.
+closed connections, a reused connection that keeps no actor and gets autocommit back, and
+two simultaneous bookings of one slot, where the second waits and is then refused.
 
 ## 11. Improvement beyond the brief: monthly family statements
 

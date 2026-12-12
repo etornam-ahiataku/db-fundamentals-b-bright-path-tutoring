@@ -1,0 +1,130 @@
+# Test Report
+
+All results below come from one run, in the order the README gives, on a freshly built
+database.
+
+**Environment:** PostgreSQL 17.12 (Docker image `postgres:17`, `psql` inside the
+container), Java 21 with Maven 3.10.1, PostgreSQL JDBC driver 42.7.15, JUnit 5.13.4, on
+Windows 11.
+
+## Summary
+
+| Area | Checks | Passed | Failed | Not tested | Blocked |
+|---|---|---|---|---|---|
+| Build and legacy-import reconciliation (`db/build.sql`) | 27 | 27 | 0 | 0 | 0 |
+| Database tests (`db/tests/run_tests.sql`) | 104 | 104 | 0 | 0 | 0 |
+| Business-question answers checked against the CSV evidence | 5 | 5 | 0 | 0 | 0 |
+| Java integration tests (`mvn test`) | 26 | 26 | 0 | 0 | 0 |
+| Java demo (`mvn compile exec:java`) | 1 | 1 | 0 | 0 | 0 |
+| Items not covered | 6 | | | 6 | 0 |
+
+No test failed in the final run, and nothing was blocked.
+
+## Database
+
+### Build and reconciliation
+
+The build creates the schema, loads the three CSV files, imports them and runs 27
+reconciliation checks (R1a to R11b, MODEL.md section 9.5). All passed, including:
+
+- 41 legacy session rows = 38 imported + 2 merged into history + 1 quarantined;
+- every imported session matches its source row (student, tutor, subject, start, end);
+- the CSV rate column equals each student's current rate on all 41 rows;
+- ledger total 2,100.00 GHS = 2,220.00 (naive CSV) − 70.00 (quarantined row 40) − 50.00
+  (historical rate corrections);
+- 34 data-quality issues recorded, by type.
+
+### Database tests, by area
+
+| Required area | File | Checks | Result |
+|---|---|---|---|
+| Primary and foreign keys, check constraints, delete rules, deferred billing-contact key | `test_01_keys_and_constraints.sql` | 17 | Passed |
+| Overlapping booking rejection, back-to-back slots, cancel frees the slot, reinstating and rescheduling into taken slots | `test_02_double_booking.sql` | 9 | Passed |
+| Valid rescheduling, cancel, reinstate, deliver; refused transitions; event history; the question-4 history | `test_03_session_lifecycle.sql` | 12 | Passed |
+| Capacity, withdrawal, minimum one participant (at COMMIT), attendance rules, tutor-subject rule and the legacy exceptions | `test_04_participants_and_capacity.sql` | 12 | Passed |
+| Historical rate on a date, one valid rate per date, voiding, forged stamps refused | `test_05_rates.sql` | 11 | Passed |
+| Charges at the historical rate, reversals, backdated corrections, manager-only revocation, ledger integrity | `test_06_billing.sql` | 13 | Passed |
+| Audit history, actor required, rollback leaves no audit entry, actor cleared at COMMIT and ROLLBACK | `test_07_actor_and_audit.sql` | 9 | Passed |
+| Progress notes amended without losing the original | `test_08_notes.sql` | 5 | Passed |
+| Group sessions: per-student charges and notes, all-absent group | `test_09_group_sessions.sql` | 3 | Passed |
+| The five business queries, run from their own files | `test_10_business_questions.sql` | 8 | Passed |
+| Family statements (the improvement) | `test_11_family_statements.sql` | 5 | Passed |
+
+### Business-question answers
+
+Each answer matches an independent calculation from the raw CSV files (done outside the
+database):
+
+| # | Answer |
+|---|---|
+| Q1 | Completed sessions: Mr Adjei 13, Mr Tetteh 12, Ms Bonsu 7, **Ms Owusu 0** (delivered: 14, 12, 10, 0) |
+| Q2 | English 700.00, Science 620.00, French 440.00, Maths 340.00 GHS |
+| Q3 | Selorm Agbeko: 2 cancelled + 2 missed = 4 |
+| Q4 | Booked 12 Feb 18:00 → rescheduled to 13 Feb 18:00 → rescheduled to 19 Feb 18:00 → delivered → charged 60.00 GHS (rate entry effective 15 Feb) |
+| Q5 | Kojo Mensah on 2025-02-10: 60.00 GHS |
+
+## Java
+
+| Required area | Test | Checks | Result |
+|---|---|---|---|
+| Database connectivity | every test class | 26 | Passed |
+| Create, read, update, delete: students (delete deactivates) | `StudentDaoTest` | 10 | Passed |
+| Create, read, update, delete: sessions (update reschedules, delete cancels) | `SessionDaoTest` | 11 | Passed |
+| Parameterised queries: hostile input stored as plain text | `StudentDaoTest.sqlInInputIsStoredAsPlainText` | 1 | Passed |
+| Exception handling: double-booking, rule violations, unknown ids, missing actor | `SessionDaoTest`, `StudentDaoTest` | 9 | Passed |
+| Transactions: half-done work rolled back, on a fresh and on a reused connection | `TransactionsTest` | 2 | Passed |
+| Resource handling: every connection closed after success and failure | `TransactionsTest` | 1 | Passed |
+| Reused (pooled) connection: no actor left over, autocommit restored | `TransactionsTest` | 1 | Passed |
+| Two simultaneous bookings of one slot on separate connections: the second waits, then is refused (`23P01`) | `ConcurrentBookingTest` | 1 | Passed |
+
+The demo ran end to end. It created, read, renamed and deactivated a student. It booked,
+rescheduled and cancelled a session, and showed the database refusing an overlapping
+booking and a two-student one-to-one booking.
+
+## Checking that the tests can fail
+
+A test that never fails proves little, so each of these defects was introduced on
+purpose, the tests were run, and the code was restored:
+
+| Defect introduced | Caught by |
+|---|---|
+| Dropped the double-booking exclusion constraint | `test_02` |
+| Dropped the attendance billing trigger | `test_06` |
+| Made the actor setting outlive its transaction | `test_07` |
+| Turned question 1's LEFT JOIN into an inner join | `test_10` (both Q1 checks) |
+| Stopped `Transactions` restoring autocommit | `TransactionsTest` |
+| Stopped `Transactions` rolling back | `TransactionsTest` (both rollback tests) |
+
+## Defects found during testing, and fixed
+
+| Defect | Fix |
+|---|---|
+| Reconciliation check R6c matched rate changes without matching the student | The check was corrected; the data was right |
+| History was stamped with `now()`, the transaction's start time, so steps in one transaction (revoke and re-deliver) could be listed out of order | History is stamped with `clock_timestamp()` |
+| `Transactions.write` left autocommit off, so a pooled connection would be handed to the next user inside a transaction | Autocommit is restored after commit and after rollback; a test simulates a pooled connection |
+| A failed batch insert hid the database's message inside the driver's batch error | Batch errors are unwrapped to the database's own message |
+| The first rollback test could not detect a missing rollback, because its half-done row would also have failed a deferred check | The test now uses a row with no deferred checks |
+| A family-statement test depended on the database's locale sort order | The test sorts with `COLLATE "C"` |
+
+## Not tested
+
+| Item | Why |
+|---|---|
+| The README's PowerShell commands (`docker run` with `${PWD}`, setting `$env:` variables) | The equivalent bash commands were run instead, from Git Bash |
+| Java versions other than 21 | Only Java 21 was used to build and run |
+| Performance with large data volumes | The data set is 41 sessions; no load testing was done |
+| Database roles and privileges | Everything ran as the `postgres` superuser; separate application roles are a production step |
+| Concurrent bookings racing for the last place in a group | The capacity trigger locks the session row, but only the double-booking race was tested |
+| Running the business-question tests with a Windows-native `psql` | They read the query files with `cat`, so they are run inside the container |
+
+## Code review
+
+| Check | Result |
+|---|---|
+| SQL injection | Every Java statement is a `PreparedStatement` built from constant SQL text; no input is concatenated |
+| Hardcoded credentials | None in code; Java reads `BP_DB_*` environment variables. The only password is the local Docker default `lab` in the README |
+| Resource handling | Every `Connection`, `PreparedStatement` and `ResultSet` is closed by try-with-resources; arrays are freed |
+| Dead code | Every Java method and SQL function is used |
+| Duplication | Connection, transaction and error handling live in one class (`Transactions`); the date range is repeated in each query file so each file runs on its own |
+| Unnecessary abstraction | No DAO interfaces (one implementation each); `DataSource` is the seam the tests use |
+| Missing constraints | Every business rule in MODEL.md has a database mechanism; the known gap (a student in two sessions at once) is documented in DESIGN.md |
