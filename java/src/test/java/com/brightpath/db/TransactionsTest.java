@@ -92,6 +92,19 @@ class TransactionsTest {
                 }
             });
             assertEquals("", actor, "the actor did not survive the earlier transactions");
+            assertTrue(physical.getAutoCommit(), "autocommit is restored after a read");
         }
+    }
+
+    @Test
+    void readsCannotWrite() {
+        DataAccessException refused = assertThrows(DataAccessException.class, () -> transactions.read(connection -> {
+            try (PreparedStatement update = connection.prepareStatement("UPDATE subject SET name = name WHERE name = ?")) {
+                update.setString(1, "Maths");
+                return update.executeUpdate();
+            }
+        }));
+
+        assertTrue(refused.getMessage().contains("read-only transaction"), refused.getMessage());
     }
 }

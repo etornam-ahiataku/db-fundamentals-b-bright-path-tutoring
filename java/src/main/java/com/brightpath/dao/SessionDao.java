@@ -78,7 +78,9 @@ public final class SessionDao {
                 insert.setObject(5, booking.startsAt());
                 insert.setObject(6, booking.endsAt());
                 try (ResultSet key = insert.executeQuery()) {
-                    key.next();
+                    if (!key.next()) {
+                        throw new IllegalStateException("INSERT ... RETURNING returned no session id");
+                    }
                     sessionId = key.getLong(1);
                 }
             }
@@ -146,8 +148,7 @@ public final class SessionDao {
 
     private static void recordReason(Connection connection, ChangeReason why) throws SQLException {
         ChangeReason reason = why == null ? ChangeReason.NONE : why;
-        Transactions.setLocal(connection, "app.change_reason", reason.reason());
-        Transactions.setLocal(connection, "app.initiated_by",
+        Transactions.declareChange(connection, reason.reason(),
                 reason.initiatedBy() == null ? null : reason.initiatedBy().name());
     }
 

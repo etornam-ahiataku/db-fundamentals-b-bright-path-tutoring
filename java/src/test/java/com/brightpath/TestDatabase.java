@@ -1,7 +1,6 @@
 package com.brightpath;
 
 import com.brightpath.config.DatabaseConfig;
-import org.postgresql.ds.PGSimpleDataSource;
 
 import javax.sql.DataSource;
 import java.lang.reflect.InvocationTargetException;
@@ -130,11 +129,6 @@ public final class TestDatabase {
 
     /** A separate data source for test checks, so it is not counted as an application connection. */
     private static DataSource inspector() {
-        PGSimpleDataSource dataSource = new PGSimpleDataSource();
-        dataSource.setURL(System.getenv("BP_DB_URL"));
-        dataSource.setUser(System.getenv("BP_DB_USER"));
-        dataSource.setPassword(System.getenv("BP_DB_PASSWORD"));
-        dataSource.setApplicationName("bright-path-tests");
-        return dataSource;
+        return DatabaseConfig.fromEnvironment("bright-path-tests");
     }
 }
