@@ -109,6 +109,7 @@ erDiagram
         text full_name
         text phone
         text email UK "stored lower-case"
+        boolean is_active
     }
     STUDENT {
         bigint student_id PK
@@ -581,8 +582,9 @@ The audit trail is only as good as its "who". The design:
    member in; it does not check passwords itself. That is normal for an application
    database, and is recorded as an assumption (A26).
 
-The **audit log** covers every table whose rows are updated in place: session,
-session participant, student, guardian, student–guardian, staff member, tutor–subject.
+The **audit log** covers every table whose rows are changed in place: session,
+session participant, student, guardian, student–guardian, staff member, tutor,
+tutor–subject.
 Append-only tables (rates, charges, events, notes) do not need it: their rows are never
 changed and already record who and when.
 
