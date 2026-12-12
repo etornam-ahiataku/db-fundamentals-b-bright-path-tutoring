@@ -1,13 +1,13 @@
 -- Monthly billing statements for families: what each billing contact owes for a month and
 -- every charge line behind the total, so staff can answer a billing query from one place.
 -- Statements are addressed to each student's current billing contact and dated by the
--- session's day (Africa/Accra), the same way question 2 counts revenue.
+-- session's day in centre time, the same way question 2 counts revenue.
 
 CREATE VIEW family_statement_line AS
 SELECT g.guardian_id                                                       AS billing_guardian_id,
        g.full_name                                                         AS billing_guardian,
        g.email                                                             AS billing_email,
-       date_trunc('month', s.starts_at AT TIME ZONE 'Africa/Accra')::date  AS statement_month,
+       centre_month_start(s.starts_at)  AS statement_month,
        st.student_id,
        st.full_name                                                        AS student,
        s.session_id,
@@ -42,7 +42,7 @@ WITH billed AS (
 ),
 not_attended AS (
     SELECT st.billing_guardian_id,
-           date_trunc('month', s.starts_at AT TIME ZONE 'Africa/Accra')::date              AS statement_month,
+           centre_month_start(s.starts_at)              AS statement_month,
            count(*) FILTER (WHERE sp.attendance = 'NO_SHOW')                              AS missed_sessions,
            count(*) FILTER (WHERE s.status = 'CANCELLED' OR sp.attendance = 'WITHDRAWN')  AS cancelled_sessions
     FROM session_participant sp

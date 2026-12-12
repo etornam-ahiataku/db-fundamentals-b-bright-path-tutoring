@@ -74,10 +74,10 @@ BEGIN
     IF NEW.attendance = 'ATTENDED' AND OLD.attendance IS DISTINCT FROM 'ATTENDED' THEN
         SELECT * INTO v_session FROM session WHERE session_id = NEW.session_id;
         SELECT * INTO v_rate
-        FROM valid_rate_on(NEW.student_id, (v_session.starts_at AT TIME ZONE 'Africa/Accra')::date);
+        FROM valid_rate_on(NEW.student_id, centre_date(v_session.starts_at));
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Student % has no valid rate on %, so attendance cannot be charged',
-                NEW.student_id, (v_session.starts_at AT TIME ZONE 'Africa/Accra')::date;
+                NEW.student_id, centre_date(v_session.starts_at);
         END IF;
 
         v_minutes := round(extract(epoch FROM v_session.ends_at - v_session.starts_at) / 60);
