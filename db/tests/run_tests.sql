@@ -23,6 +23,7 @@ SET client_min_messages = notice;
 \ir test_07_actor_and_audit.sql
 \ir test_08_notes.sql
 \ir test_09_group_sessions.sql
+\ir test_10_business_questions.sql
 
 SELECT currval('passed') AS checks_passed \gset
 \echo
