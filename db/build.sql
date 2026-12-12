@@ -21,6 +21,7 @@ ALTER DATABASE bright_path SET timezone TO 'Africa/Accra';
 \ir schema/05_history_protection.sql
 \ir schema/06_session_rules.sql
 \ir schema/07_participant_and_billing_rules.sql
+\ir schema/09_family_statements.sql
 
 \echo 'Importing legacy data...'
 \ir seed/01_load_legacy_csv.sql
