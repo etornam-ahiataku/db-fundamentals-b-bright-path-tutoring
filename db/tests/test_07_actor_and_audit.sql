@@ -52,6 +52,10 @@ BEGIN
         format('UPDATE audit_log SET changed_by = 1 WHERE audit_id = %s', v_entry.audit_id), '%cannot be updated%');
     PERFORM pg_temp.expect_error('audit entries cannot be deleted',
         format('DELETE FROM audit_log WHERE audit_id = %s', v_entry.audit_id), '%cannot be deleted%');
+    PERFORM pg_temp.expect_error('an audit entry cannot be inserted directly (e.g. in someone else''s name)',
+        format($q$INSERT INTO audit_log (table_name, row_key, action, changed_by)
+                  VALUES ('student', '{"student_id": 1}', 'DELETE', %s)$q$, pg_temp.staff('Mr Adjei')),
+        '%written by the database itself%');
 END $$;
 ROLLBACK;
 

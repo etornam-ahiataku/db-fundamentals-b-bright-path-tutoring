@@ -21,11 +21,16 @@ public final class DatabaseConfig {
     }
 
     public static DataSource fromEnvironment() {
+        return fromEnvironment(APPLICATION_NAME);
+    }
+
+    /** The same database, with connections labelled with another application name. */
+    public static DataSource fromEnvironment(String applicationName) {
         PGSimpleDataSource dataSource = new PGSimpleDataSource();
         dataSource.setURL(requireEnv("BP_DB_URL"));
         dataSource.setUser(requireEnv("BP_DB_USER"));
         dataSource.setPassword(requireEnv("BP_DB_PASSWORD"));
-        dataSource.setApplicationName(APPLICATION_NAME);
+        dataSource.setApplicationName(applicationName);
         return dataSource;
     }
 

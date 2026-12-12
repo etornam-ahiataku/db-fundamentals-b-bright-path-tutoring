@@ -187,6 +187,7 @@ BEGIN
               AND tstzrange(s.starts_at, s.ends_at, '[)') &&
                   tstzrange(r.scheduled_for::timestamp AT TIME ZONE 'Africa/Accra',
                             (r.scheduled_for::timestamp + make_interval(mins => r.duration_min::int)) AT TIME ZONE 'Africa/Accra', '[)')
+            ORDER BY m.legacy_session_id::int
             LIMIT 1;
 
             INSERT INTO legacy.session_map (legacy_session_id, disposition, session_id)

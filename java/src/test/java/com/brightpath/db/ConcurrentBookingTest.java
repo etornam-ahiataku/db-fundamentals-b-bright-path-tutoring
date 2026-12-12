@@ -58,7 +58,7 @@ class ConcurrentBookingTest {
     private static Connection openAsManager(DataSource dataSource) throws SQLException {
         Connection connection = dataSource.getConnection();
         connection.setAutoCommit(false);
-        Transactions.setLocal(connection, "app.actor_id", Long.toString(TestDatabase.staffId("Centre manager")));
+        Transactions.declareActor(connection, TestDatabase.staffId("Centre manager"));
         return connection;
     }
 

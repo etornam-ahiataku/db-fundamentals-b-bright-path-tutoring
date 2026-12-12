@@ -64,6 +64,7 @@ The rules are in the database, not in application code, so no program can forget
 | Allowed status changes only; a delivered session is fixed until a manager revokes it | Trigger on `session` |
 | Attendance only on delivered sessions; attending creates a charge; un-attending reverses it | Triggers on `session_participant` |
 | One valid rate per student per date | Partial unique index on non-voided entries |
+| History cannot be forged | Events, charges and audit entries can only be inserted by the database's own triggers (`pg_trigger_depth()`); a new rate entry cannot arrive already voided |
 | History cannot be edited or deleted | One shared trigger on events, charges, notes and the audit log; rate entries may only be voided once |
 | Every change names its actor | `app_current_actor()`, called by every history trigger |
 | Nothing with history is cascade-deleted | Every foreign key is `ON DELETE RESTRICT`, except the billing-contact key (deferred `NO ACTION`, because PostgreSQL never defers `RESTRICT`) |
@@ -122,10 +123,11 @@ rebuilding.
 
 ## 8. Session history and the audit trail
 
-- **`session_event`** is the business history: one row per booking, reschedule,
-  cancellation, reinstatement, delivery or revoked delivery, with the slot after the
-  change, who asked for it, the reason, who recorded it and when. Triggers write it, so it
-  cannot be skipped.
+- **`session_event`** is the business history: one row per booking, reschedule, change
+  of subject, format or capacity, cancellation, reinstatement, delivery or revoked
+  delivery, with the session as it stood after the change, who asked for it, the reason,
+  who recorded it and when. Triggers write it, so it cannot be skipped, and nothing else
+  can insert into it.
 - **`audit_log`** is the technical history of every row changed in place (sessions,
   participants, students, guardians, links, staff, tutor listings): before and after as
   JSON, who and when.
@@ -174,8 +176,9 @@ exercises the database rules that matter:
 
 - `config.DatabaseConfig` builds the `DataSource` from `BP_DB_URL`, `BP_DB_USER` and
   `BP_DB_PASSWORD`; there are no credentials in the code or the repository.
-- `db.Transactions` is the one place that opens connections, runs a write in a
-  transaction with the actor, commits or rolls back, restores the connection for reuse, and
+- `db.Transactions` is the one place that opens connections, runs a read in a read-only
+  transaction or a write in a transaction with the actor (it also owns the names of the
+  `app.*` settings), commits or rolls back, restores the connection for reuse, and
   translates `SQLException` into `BookingConflictException`, `RuleViolationException` or
   `DataAccessException`. Every DAO gets this behaviour without repeating it.
 - `dao.StudentDao`, `dao.SessionDao` (and `dao.ReferenceDao` for id lookups) hold the SQL.
@@ -188,10 +191,11 @@ SQL for one entity; mapping rows). DAOs depend on the `DataSource` abstraction, 
 tests swap for a reused connection to simulate a pool. There are no DAO interfaces: with
 one implementation each, they would add files without adding a seam the code needs.
 
-**Tested against the real database** (26 tests): CRUD for both entities, hostile input
+**Tested against the real database** (27 tests): CRUD for both entities, hostile input
 stored as plain text, refused double-bookings, rule violations, rollback of half-done work,
-closed connections, a reused connection that keeps no actor and gets autocommit back, and
-two simultaneous bookings of one slot, where the second waits and is then refused.
+reads that cannot write, closed connections, a reused connection that keeps no actor and
+gets autocommit back, and two simultaneous bookings of one slot, where the second waits and
+is then refused.
 
 ## 11. Improvement beyond the brief: monthly family statements
 
@@ -217,7 +221,8 @@ GHS on 15 February. Example queries are in `db/queries/family_statement.sql`.
 - **Statements are addressed to the student's current billing contact.** If a family
   changes billing contact, past statements move with the student.
 - **The database trusts the application's login.** It checks that the actor is an active
-  staff member, not who is typing. In production, separate database roles would also stop
-  the application account writing to history tables directly.
+  staff member, not who is typing, so a client that can connect could claim to be another
+  staff member. In production, separate database roles per application and staff login
+  would close this.
 - **Legacy history times are import times**, because the real times were never recorded;
   the reasons on each imported event name the legacy row it came from.

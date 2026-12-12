@@ -7,15 +7,24 @@ import java.sql.SQLException;
 import java.util.Objects;
 
 /**
- * Opens connections and runs work on them, so every data-access class handles connections,
- * transactions and errors the same way.
+ * Opens connections and runs work on them in a transaction, so every data-access class
+ * handles connections, transactions and errors the same way.
  *
- * <p>Writes always run in an explicit transaction that first declares the acting staff
- * member with {@code set_config('app.actor_id', ?, true)}. The database requires that actor
- * for every change and forgets it at COMMIT or ROLLBACK, so it can never leak to the next
- * user of a connection.
+ * <ul>
+ *   <li>Reads run in a {@code READ ONLY} transaction: the database refuses any write.</li>
+ *   <li>Writes run in one transaction that first declares the acting staff member. The
+ *       database requires that actor for every change and forgets it at COMMIT or ROLLBACK,
+ *       so it can never leak to the next user of a connection.</li>
+ * </ul>
+ * Either way the connection is handed back with its original autocommit setting, as a
+ * connection pool expects.
  */
 public final class Transactions {
+
+    /** The transaction-local settings the database's triggers read. */
+    private static final String ACTOR_SETTING = "app.actor_id";
+    private static final String CHANGE_REASON_SETTING = "app.change_reason";
+    private static final String INITIATED_BY_SETTING = "app.initiated_by";
 
     private final DataSource dataSource;
 
@@ -23,26 +32,44 @@ public final class Transactions {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
     }
 
-    /** Runs read-only work. The connection is closed afterwards, whatever happens. */
+    /** Runs work that only reads. The database refuses any write it attempts. */
     public <T> T read(SqlWork<T> work) {
-        try (Connection connection = dataSource.getConnection()) {
+        return inTransaction(connection -> {
+            try (PreparedStatement readOnly = connection.prepareStatement("SET TRANSACTION READ ONLY")) {
+                readOnly.execute();
+            }
             return work.execute(connection);
-        } catch (SQLException e) {
-            throw SqlErrors.translate(e);
-        }
+        });
     }
 
     /**
-     * Runs work in one transaction on behalf of a staff member: everything is committed
-     * together, or everything is rolled back.
+     * Runs work on behalf of a staff member: everything is committed together, or
+     * everything is rolled back.
      */
     public <T> T write(long actorId, SqlWork<T> work) {
+        return inTransaction(connection -> {
+            declareActor(connection, actorId);
+            return work.execute(connection);
+        });
+    }
+
+    /** Declares who is acting in the current transaction. */
+    public static void declareActor(Connection connection, long actorId) throws SQLException {
+        setLocal(connection, ACTOR_SETTING, Long.toString(actorId));
+    }
+
+    /** Declares why a session is changing and who asked for it; either may be null. */
+    public static void declareChange(Connection connection, String reason, String initiatedBy) throws SQLException {
+        setLocal(connection, CHANGE_REASON_SETTING, reason);
+        setLocal(connection, INITIATED_BY_SETTING, initiatedBy);
+    }
+
+    private <T> T inTransaction(SqlWork<T> work) {
         try (Connection connection = dataSource.getConnection()) {
             boolean autoCommit = connection.getAutoCommit();
             connection.setAutoCommit(false);
             T result;
             try {
-                setLocal(connection, "app.actor_id", Long.toString(actorId));
                 result = work.execute(connection);
                 connection.commit();  // deferred constraints are checked here
             } catch (SQLException | RuntimeException e) {
@@ -50,7 +77,6 @@ public final class Transactions {
                 restoreQuietly(connection, autoCommit, e);
                 throw e;
             }
-            // A pooled connection must go back exactly as it came out.
             connection.setAutoCommit(autoCommit);
             return result;
         } catch (SQLException e) {
@@ -58,8 +84,7 @@ public final class Transactions {
         }
     }
 
-    /** Sets a transaction-local setting such as {@code app.change_reason}. */
-    public static void setLocal(Connection connection, String name, String value) throws SQLException {
+    private static void setLocal(Connection connection, String name, String value) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("SELECT set_config(?, ?, true)")) {
             statement.setString(1, name);
             statement.setString(2, value == null ? "" : value);
